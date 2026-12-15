@@ -1,16 +1,16 @@
 import type { Element, ElementsResponse } from './schema/element.js';
 import { docToText } from './text/prosemirror.js';
 
-// Fonctions pures de lecture d'une réponse `GET /api/boards?ids=…` (testées sur test/fixtures).
+// Pure functions that read a `GET /api/boards?ids=…` response (tested on test/fixtures).
 
 export interface BoardRef {
   id: string;
   title: string;
-  /** Board réel visé ; différent de `id` quand l'entrée est un alias. */
+  /** Actual target board; differs from `id` when the entry is an alias. */
   targetId: string;
   isAlias: boolean;
   parentId: string | undefined;
-  /** Titre de la colonne qui contient le board, le cas échéant. */
+  /** Title of the column that contains the board, if any. */
   column: string | undefined;
 }
 
@@ -33,10 +33,10 @@ export interface ElementSummary {
   url?: string;
   imageUrl?: string;
   caption?: string;
-  /** TASK_LIST : tâches dans l'ordre ; TASK : état coché. */
+  /** TASK_LIST: tasks in order; TASK: checked state. */
   tasks?: TaskSummary[];
   done?: boolean;
-  /** TABLE : cellules en texte brut (50 lignes au plus, voir `truncated`). */
+  /** TABLE: cells as plain text (50 rows at most, see `truncated`). */
   rows?: string[][];
   truncated?: boolean;
 }
@@ -46,15 +46,15 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 const MAX_TABLE_ROWS = 50;
 
 /**
- * Tâche cochée : `content.isComplete`. Vérifié dans le client web le 2026-11-16 : `isComplete: true` dessine la case
- * cochée et grise le texte ; `completed: true` (autre champ présent sur d'anciennes tâches, avec `completionTime`)
- * n'a aucun effet visible.
+ * Checked task: `content.isComplete`. Verified in the web client on 2026-11-16: `isComplete: true` draws the box
+ * checked and greys out the text; `completed: true` (another field found on older tasks, with `completionTime`)
+ * has no visible effect.
  */
 export function isTaskDone(el: Element): boolean {
   return el.content.isComplete === true;
 }
 
-/** Position de tri : index/score dans une liste ou une colonne, y puis x sur le canvas. */
+/** Sort position: index/score in a list or a column, y then x on the canvas. */
 export function byPosition(a: Element, b: Element): number {
   const pa = a.location?.position ?? {};
   const pb = b.location?.position ?? {};
@@ -62,7 +62,7 @@ export function byPosition(a: Element, b: Element): number {
   return (pa.y ?? 0) - (pb.y ?? 0) || (pa.x ?? 0) - (pb.x ?? 0);
 }
 
-/** Enfants de chaque élément, triés par position. */
+/** Children of each element, sorted by position. */
 export function childrenIndex(resp: ElementsResponse): Map<string, Element[]> {
   const idx = new Map<string, Element[]>();
   for (const el of Object.values(resp.elements)) {
@@ -75,14 +75,14 @@ export function childrenIndex(resp: ElementsResponse): Map<string, Element[]> {
   return idx;
 }
 
-/** Cellules d'un tableau (`content.tableContent.data`) en texte brut. */
+/** Cells of a table (`content.tableContent.data`) as plain text. */
 export function tableRows(c: Record<string, unknown>): string[][] {
   const data = rec(c.tableContent).data;
   if (!Array.isArray(data)) return [];
   return data.map((row: unknown) => (Array.isArray(row) ? row : []).map((cell: unknown) => docToText(rec(cell).value)));
 }
 
-/** Éléments situés sous `boardId`, directement ou dans une colonne de ce board. */
+/** Elements located under `boardId`, directly or in a column of that board. */
 function childrenOf(resp: ElementsResponse, boardId: string): { el: Element; column: Element | undefined }[] {
   const els = Object.values(resp.elements);
   const columns = new Map(
@@ -117,7 +117,7 @@ export function listBoards(resp: ElementsResponse, boardId: string): BoardRef[] 
 }
 
 /**
- * Résumé d'un élément. `children` (index des enfants de la réponse REST) permet de joindre les tâches d'une liste.
+ * Summary of an element. `children` (index of children from the REST response) is used to attach the tasks of a list.
  */
 export function summarizeElement(el: Element, column?: Element, children?: Map<string, Element[]>): ElementSummary {
   const c = el.content;
@@ -186,7 +186,7 @@ export function boardContent(resp: ElementsResponse, boardId: string): { board: 
   return { board: board ? summarizeElement(board) : undefined, elements };
 }
 
-/** Hauteur estimée d'une carte en unités de grille (10 px) : connue pour les colonnes, déduite du ratio pour les images, 27 sinon. */
+/** Estimated height of an element in grid units (10 px): known for columns, derived from the ratio for images, 27 otherwise. */
 function estimatedHeight(el: Element): number {
   const c = el.content;
   const width = typeof c.width === 'number' ? c.width : 34;
@@ -202,8 +202,8 @@ function estimatedHeight(el: Element): number {
 }
 
 /**
- * Position d'une nouvelle carte sur le canvas : sous la carte la plus basse (bas estimé + 3 unités), colonne x=25.
- * Unité : grille de 10 px. Le calcul exact de `score` reste inconnu (docs/endpoints.md §7, n°5).
+ * Position of a new element on the canvas: below the lowest element (estimated bottom + 3 units), column x=25.
+ * Unit: 10 px grid. The exact computation of `score` is still unknown (docs/endpoints.md §7, no. 5).
  */
 export function nextCanvasPosition(resp: ElementsResponse, boardId: string): { x: number; y: number; score: number } {
   const onCanvas = childrenOf(resp, boardId).filter(({ el, column }) => !column && el.location?.section === 'CANVAS');

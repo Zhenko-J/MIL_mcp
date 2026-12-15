@@ -1,4 +1,4 @@
-/** Cache mémoire à durée de vie courte. Rien n'est écrit sur disque. */
+/** Short-lived in-memory cache. Nothing is written to disk. */
 export class TtlCache<V> {
   private readonly entries = new Map<string, { value: V; expires: number }>();
 

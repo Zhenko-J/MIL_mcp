@@ -1,10 +1,10 @@
 import type { PmNode } from '../schema/element.js';
 
 /**
- * Markdown ligne à ligne → document ProseMirror (format de docs/endpoints.md §5, nœuds observés dans les captures).
- * Une ligne = un bloc (comme le texte brut d'avant) ; reconnus : `# titre` (1-6), `- `/`* ` puces, `1. ` numéros,
- * `> ` citation, ligne vide = paragraphe vide ; en ligne : **gras**, *italique*, `code`, [texte](url).
- * Les listes contiguës sont regroupées. Tout le reste est du texte.
+ * Line-by-line Markdown → ProseMirror document (format from docs/endpoints.md §5, nodes observed in the captures).
+ * One line = one block (like the former plain text); recognized: `# heading` (1-6), `- `/`* ` bullets, `1. ` numbers,
+ * `> ` quote, empty line = empty paragraph; inline: **bold**, *italic*, `code`, [text](url).
+ * Contiguous lists are grouped. Everything else is text.
  */
 export function markdownToDoc(markdown: string, blockKey: () => string): PmNode {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n');
@@ -52,7 +52,7 @@ export function markdownToDoc(markdown: string, blockKey: () => string): PmNode 
 
 type Mark = { type: string; attrs?: Record<string, unknown> };
 
-/** Découpe les marques en ligne : liens, gras, italique, code. Les imbrications simples sont gérées. */
+/** Splits inline marks: links, bold, italic, code. Simple nesting is handled. */
 export function inlineNodes(text: string, marks: Mark[] = []): PmNode[] {
   const out: PmNode[] = [];
   const re = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*(.+?)\*\*|`([^`]+)`|(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])/g;

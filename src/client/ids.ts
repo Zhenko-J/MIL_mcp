@@ -1,4 +1,4 @@
-// Génération des ids d'éléments, reproduite du client web Milanote (docs/endpoints.md §4) :
+// Element id generation, reproduced from the Milanote web client (docs/endpoints.md §4):
 // base62(secondes) [6] + clientId [6] + base62(tick % 3844) [2].
 
 export const BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -18,14 +18,14 @@ export function decodeBase62(s: string): number {
   let n = 0;
   for (const c of s) {
     const v = BASE62.indexOf(c);
-    if (v < 0) throw new Error(`Caractère base62 invalide : ${c}`);
+    if (v < 0) throw new Error(`Invalid base62 character: ${c}`);
     n = n * 62 + v;
   }
   return n;
 }
 
 export function makeElementId(clientId: string, tick: number, nowMs = Date.now()): string {
-  if (clientId.length !== 6) throw new Error('clientId doit faire 6 caractères');
+  if (clientId.length !== 6) throw new Error('clientId must be 6 characters long');
   return encodeBase62(Math.floor(nowMs / 1000)) + clientId + encodeBase62(tick % TICK_MODULO).padStart(2, '0');
 }
 
@@ -42,8 +42,8 @@ export function isElementId(id: string): boolean {
 }
 
 /**
- * Accepte un id de board ou une URL Milanote (`https://app.milanote.com/<id>/<slug>?p=…`) et renvoie l'id.
- * `undefined` si rien d'exploitable n'est trouvé.
+ * Accepts a board id or a Milanote URL (`https://app.milanote.com/<id>/<slug>?p=…`) and returns the id.
+ * `undefined` if nothing usable is found.
  */
 export function extractElementId(input: string): string | undefined {
   const s = input.trim();
@@ -65,7 +65,7 @@ function randomBase62(len: number): string {
   return s;
 }
 
-/** Source d'ids propre au processus : clientId aléatoire, tick initial aléatoire comme le client web. */
+/** Per-process id source: random clientId, random initial tick like the web client. */
 export class IdSource {
   readonly clientId = randomBase62(6);
   readonly sessionId = randomBase62(10);
@@ -87,7 +87,7 @@ export class IdSource {
     return `${this.sessionId}-${this.version}`;
   }
 
-  /** Clé de bloc ProseMirror (`attrs.key`, 5 caractères). */
+  /** ProseMirror block key (`attrs.key`, 5 characters). */
   blockKey(): string {
     return randomBase62(5);
   }

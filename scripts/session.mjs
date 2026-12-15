@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Ouvre Milanote dans un navigateur à profil persistant (hors du dépôt), attend que la session soit valide,
-// puis dépose le cookie `__Secure-milanote.session_token` dans %USERPROFILE%\.milanote-mcp\session.json
-// (pas dans %LOCALAPPDATA%, redirigé pour les processus lancés par l'application Claude : voir src/session-file.ts).
-// Le mot de passe n'est jamais lu ni stocké : c'est l'utilisateur qui se connecte dans la fenêtre.
+// Opens Milanote in a browser with a persistent profile (outside the repository), waits for a valid session,
+// then writes the `__Secure-milanote.session_token` cookie to %USERPROFILE%\.milanote-mcp\session.json
+// (not to %LOCALAPPDATA%, which is redirected for processes launched by the Claude app: see src/session-file.ts).
+// The password is never read or stored: the user signs in in the window.
 //
-// Usage : npm run session            → rafraîchit le fichier (ouvre la fenêtre seulement si la session est absente)
-//         npm run session -- --check → affiche l'état du fichier sans rien ouvrir
-//         npm run session -- --login → force l'ouverture de la fenêtre (changement de compte, session invalide)
-//         npm run session -- --refresh → sans fenêtre uniquement (utilisé par le serveur) ; code 2 si le profil n'est plus connecté
-// Variables : MILANOTE_HOME (dossier du profil et du fichier), MILANOTE_BROWSER (chrome | msedge, défaut chrome).
+// Usage: npm run session            → refreshes the file (opens the window only if there is no session)
+//         npm run session -- --check → shows the file status without opening anything
+//         npm run session -- --login → forces the window to open (account change, invalid session)
+//         npm run session -- --refresh → headless only (used by the server); exit code 2 if the profile is no longer signed in
+// Variables: MILANOTE_HOME (folder for the profile and the file), MILANOTE_BROWSER (chrome | msedge, default chrome).
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
@@ -22,20 +22,20 @@ const file = sessionFilePath();
 const profile = path.join(dir, 'profile');
 
 const describe = (s) =>
-  !s ? 'aucune session enregistrée' : isExpired(s) ? `session expirée (${s.expires})` : `session valide jusqu'au ${s.expires ?? '(cookie de session)'}, enregistrée le ${s.savedAt}`;
+  !s ? 'no saved session' : isExpired(s) ? `session expired (${s.expires})` : `session valid until ${s.expires ?? '(session cookie)'}, saved on ${s.savedAt}`;
 
 if (args.has('--check')) {
-  console.log(`${file} : ${describe(readSessionFile())}`);
+  console.log(`${file}: ${describe(readSessionFile())}`);
   process.exit(0);
 }
 
-// Migration depuis l'ancien dossier (%LOCALAPPDATA%\milanote-mcp, redirigé par l'application Claude MSIX) :
-// copie du profil connecté, l'ancien dossier n'est jamais modifié ni supprimé.
+// Migration from the legacy folder (%LOCALAPPDATA%\milanote-mcp, redirected by the MSIX Claude app):
+// copies the signed-in profile; the legacy folder is never modified or deleted.
 const legacyProfile = path.join(legacySessionDir(), 'profile');
 if (!process.env.MILANOTE_HOME && !fs.existsSync(profile) && fs.existsSync(legacyProfile)) {
   fs.mkdirSync(dir, { recursive: true });
   fs.cpSync(legacyProfile, profile, { recursive: true, errorOnExist: false, force: false });
-  console.error(`Profil navigateur copié depuis ${legacyProfile} vers ${profile}.`);
+  console.error(`Browser profile copied from ${legacyProfile} to ${profile}.`);
 }
 fs.mkdirSync(profile, { recursive: true });
 const channel = process.env.MILANOTE_BROWSER ?? 'chrome';
@@ -48,10 +48,10 @@ async function grab(context) {
 function save(found) {
   const data = { token: found.token, expires: found.expires, savedAt: new Date().toISOString() };
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-  console.log(`Session enregistrée dans ${file} (${found.expires ? `expire le ${found.expires}` : 'cookie de session'}).`);
+  console.log(`Session saved to ${file} (${found.expires ? `expires on ${found.expires}` : 'session cookie'}).`);
 }
 
-// 1. Sans fenêtre : le profil a peut-être encore une session valide.
+// 1. Headless: the profile may still have a valid session.
 if (!args.has('--login')) {
   const ctx = await chromium.launchPersistentContext(profile, { channel, headless: true });
   try {
@@ -69,14 +69,14 @@ if (!args.has('--login')) {
   }
 }
 
-// --refresh (lancé en arrière-plan par le serveur) : jamais de fenêtre ; l'utilisateur se reconnecte lui-même.
+// --refresh (run in the background by the server): never a window; the user signs in again themselves.
 if (args.has('--refresh')) {
-  console.error('Profil non connecté : lancer « npm run session » pour se reconnecter.');
+  console.error('Profile not signed in: run "npm run session" to sign in again.');
   process.exit(2);
 }
 
-// 2. Avec fenêtre : l'utilisateur se connecte lui-même.
-console.log('Connecte-toi à Milanote dans la fenêtre qui s’ouvre ; elle se fermera toute seule une fois la session détectée.');
+// 2. With a window: the user signs in themselves.
+console.log('Sign in to Milanote in the window that opens; it will close by itself once the session is detected.');
 const ctx = await chromium.launchPersistentContext(profile, { channel, headless: false, viewport: null });
 const page = ctx.pages()[0] ?? (await ctx.newPage());
 await page.goto(`${ORIGIN}/login`, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => {});
@@ -92,7 +92,7 @@ while (Date.now() < deadline) {
   }
 }
 if (!found) {
-  console.error('Session non détectée (fenêtre fermée ou délai de 10 min dépassé). Relancer : npm run session -- --login');
+  console.error('Session not detected (window closed or 10-minute timeout exceeded). Run again: npm run session -- --login');
   await ctx.close().catch(() => {});
   process.exit(1);
 }

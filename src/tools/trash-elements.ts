@@ -7,16 +7,16 @@ export function registerTrashElements(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'trash_elements',
     {
-      title: 'Mettre des cartes à la corbeille',
+      title: 'Move elements to the trash',
       description:
-        "Déplace des cartes d'un board Milanote vers la corbeille de ce board (même geste que la touche Suppr dans le " +
-        'client web : restaurable depuis la corbeille, pas de suppression définitive). Les cartes doivent appartenir au ' +
-        'board indiqué. Écriture réelle seulement si MILANOTE_ENABLE_WRITE=1 ; dry_run=true renvoie l’action sans rien ' +
-        'envoyer. Pas de nouvelle tentative automatique.',
+        "Moves elements of a Milanote board to that board's trash (same action as the Delete key in the " +
+        'web client: restorable from the trash, no permanent deletion). The elements must belong to the ' +
+        'given board. Real write only if MILANOTE_ENABLE_WRITE=1; dry_run=true returns the action without sending ' +
+        'anything. No automatic retry.',
       inputSchema: {
-        board_id: z.string().describe('Id (ou URL) du board qui contient les cartes'),
-        element_ids: z.array(z.string()).min(1).max(100).describe('Ids des cartes à mettre à la corbeille'),
-        dry_run: z.boolean().default(false).describe("true : construit l'action sans l'envoyer"),
+        board_id: z.string().describe('Id (or URL) of the board that contains the elements'),
+        element_ids: z.array(z.string()).min(1).max(100).describe('Ids of the elements to move to the trash'),
+        dry_run: z.boolean().default(false).describe('true: builds the action without sending it'),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
@@ -25,8 +25,8 @@ export function registerTrashElements(server: McpServer, mn: Milanote): void {
         const res = await mn.trashElements({ boardId: board_id, elementIds: element_ids, dryRun: dry_run });
         return ok(
           res.dryRun
-            ? `dry_run : ${element_ids.length} carte(s) non déplacée(s).`
-            : `${res.trashed.length} carte(s) mise(s) à la corbeille de ${res.boardId}.`,
+            ? `dry_run: ${element_ids.length} element(s) not moved.`
+            : `${res.trashed.length} element(s) moved to the trash of ${res.boardId}.`,
           res,
         );
       }),

@@ -1,6 +1,6 @@
 import type { PmNode } from '../schema/element.js';
 
-/** Construit un document ProseMirror : une ligne de texte = un paragraphe (format observé, docs/endpoints.md §5). */
+/** Builds a ProseMirror document: one line of text = one paragraph (observed format, docs/endpoints.md §5). */
 export function textToDoc(lines: string[], blockKey: () => string): PmNode {
   return {
     type: 'doc',
@@ -12,14 +12,14 @@ export function textToDoc(lines: string[], blockKey: () => string): PmNode {
   };
 }
 
-/** Ancien format Draft.js (`{blocks:[{text}]}`), encore présent dans des légendes et des cellules de tableau. */
+/** Old Draft.js format (`{blocks:[{text}]}`), still found in captions and table cells. */
 interface DraftDoc {
   blocks?: { text?: string }[];
 }
 
 const DRAFT_PREFIX = '@@mn-draft-js:';
 
-/** Texte brut d'un document ProseMirror ou Draft.js : un bloc par ligne, marques ignorées. */
+/** Plain text of a ProseMirror or Draft.js document: one block per line, marks ignored. */
 export function docToText(doc: unknown): string {
   if (typeof doc === 'string') return doc.startsWith(DRAFT_PREFIX) ? docToText(parseDraft(doc)) : doc;
   if (!doc || typeof doc !== 'object') return '';
@@ -49,9 +49,9 @@ function parseDraft(s: string): unknown {
 }
 
 /**
- * Markdown d'un document ProseMirror (titres, listes, citations, code, gras, italique, liens).
- * Types de nœuds observés dans les captures : paragraph, heading(level), bulletList, orderedList, listItem,
- * blockquote, hardBreak ; marques bold, italic, underline, highlight, link(href), textStyle, code.
+ * Markdown of a ProseMirror document (headings, lists, quotes, code, bold, italic, links).
+ * Node types observed in the captures: paragraph, heading(level), bulletList, orderedList, listItem,
+ * blockquote, hardBreak; marks bold, italic, underline, highlight, link(href), textStyle, code.
  */
 export function docToMarkdown(doc: unknown): string {
   if (typeof doc === 'string' || !doc || typeof doc !== 'object' || Array.isArray((doc as DraftDoc).blocks)) {

@@ -1,12 +1,12 @@
-// Lecture des dimensions d'une image depuis son en-tête, sans dépendance (PNG, JPEG, GIF, WebP).
-// Milanote attend width/height/transparent dans `content.image` (test/fixtures/ws-09-update-image.json).
+// Reads the dimensions of an image from its header, without dependency (PNG, JPEG, GIF, WebP).
+// Milanote expects width/height/transparent in `content.image` (test/fixtures/ws-09-update-image.json).
 
 export interface ImageInfo {
   width: number;
   height: number;
   mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
   ext: 'png' | 'jpg' | 'gif' | 'webp';
-  /** Canal alpha d'après l'en-tête (approximation : PNG type couleur 4/6, GIF toujours vrai, WebP VP8X/VP8L). */
+  /** Alpha channel according to the header (approximation: PNG color type 4/6, GIF always true, WebP VP8X/VP8L). */
   transparent: boolean;
 }
 
@@ -32,7 +32,7 @@ export function readImageInfo(buf: Buffer): ImageInfo {
   if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xd8) {
     return { ...readJpeg(buf), mime: 'image/jpeg', ext: 'jpg', transparent: false };
   }
-  throw new Error('Format d’image non reconnu (PNG, JPEG, GIF ou WebP attendus).');
+  throw new Error('Unrecognized image format (PNG, JPEG, GIF or WebP expected).');
 }
 
 function readJpeg(buf: Buffer): { width: number; height: number } {
@@ -49,7 +49,7 @@ function readJpeg(buf: Buffer): { width: number; height: number } {
       continue;
     }
     const len = buf.readUInt16BE(i + 2);
-    // SOF0..SOF15, sauf DHT (C4), JPG (C8) et DAC (CC)
+    // SOF0..SOF15, except DHT (C4), JPG (C8) and DAC (CC)
     if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
     }

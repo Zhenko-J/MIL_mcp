@@ -2,8 +2,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { MilanoteError } from '../client/errors.js';
 
 /**
- * Réponse d'outil : résumé texte court + JSON compact (sans indentation : environ un tiers de jetons en moins),
- * et la même donnée en `structuredContent` pour les clients qui la lisent.
+ * Tool response: short text summary + compact JSON (no indentation: about a third fewer tokens),
+ * and the same data in `structuredContent` for clients that read it.
  */
 export function ok(summary: string, data: object): CallToolResult {
   return {
@@ -12,9 +12,9 @@ export function ok(summary: string, data: object): CallToolResult {
   };
 }
 
-/** Erreur lisible ; ne contient jamais le jeton (les messages d'erreur n'en incluent pas). */
+/** Readable error; never contains the token (error messages do not include it). */
 export function fail(err: unknown): CallToolResult {
-  const message = err instanceof MilanoteError ? err.message : `Erreur inattendue : ${err instanceof Error ? err.message : String(err)}`;
+  const message = err instanceof MilanoteError ? err.message : `Unexpected error: ${err instanceof Error ? err.message : String(err)}`;
   return { isError: true, content: [{ type: 'text', text: message }] };
 }
 

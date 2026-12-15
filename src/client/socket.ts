@@ -7,15 +7,15 @@ const ACK_TIMEOUT_MS = 10_000;
 
 export type Emit = (action: object) => Promise<void>;
 
-/** Ce dont la façade a besoin côté socket (remplaçable par un faux dans les tests). */
+/** What the facade needs on the socket side (replaceable by a fake in tests). */
 export interface SocketLike {
   withConnection<T>(userId: string, fn: (emit: Emit) => Promise<T>): Promise<T>;
 }
 
 /**
- * Canal d'écriture socket.io (événement `action`). Une connexion par opération d'écriture,
- * fermée ensuite : les écritures sont rares, et cela évite de gérer une session longue.
- * L'acquittement `{status:200}` ne prouve pas l'écriture : l'appelant doit relire en REST.
+ * socket.io write channel (`action` event). One connection per write operation,
+ * closed afterwards: writes are rare, and this avoids managing a long-lived session.
+ * The `{status:200}` acknowledgement does not prove the write: the caller must read back over REST.
  */
 export class ActionSocket implements SocketLike {
   constructor(
@@ -42,7 +42,7 @@ export class ActionSocket implements SocketLike {
       const emit: Emit = async (action) => {
         const ack = (await socket.timeout(ACK_TIMEOUT_MS).emitWithAck('action', action)) as { status?: number } | undefined;
         if (!ack || ack.status !== 200) {
-          throw new MilanoteError(`Action refusée par Milanote (ack ${JSON.stringify(ack)})`, ack?.status);
+          throw new MilanoteError(`Action refused by Milanote (ack ${JSON.stringify(ack)})`, ack?.status);
         }
       };
       return await fn(emit);

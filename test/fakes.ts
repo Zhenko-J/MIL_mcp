@@ -4,8 +4,8 @@ import type { RestLike } from '../src/client/rest.js';
 import type { Emit, SocketLike } from '../src/client/socket.js';
 import { Milanote, type MilanoteDeps } from '../src/milanote.js';
 
-// Faux Milanote en mémoire : un magasin d'éléments que le faux socket modifie comme le ferait le serveur,
-// et que le faux REST relit. Sert à tester la façade sans réseau.
+// In-memory fake Milanote: an element store that the fake socket modifies as the server would,
+// and that the fake REST reads back. Used to test the facade without a network.
 
 export const USER_ID = 'u0000000000000000000001';
 export const ROOT = '1Xe000TESTCL01';
@@ -22,23 +22,23 @@ export interface StoredElement {
 
 export class FakeMilanote implements RestLike, SocketLike {
   els = new Map<string, StoredElement>();
-  /** Journal des appels (`GET boards`, `emit ELEMENT_CREATE`…), dans l'ordre. */
+  /** Log of the calls (`GET boards`, `emit ELEMENT_CREATE`…), in order. */
   log: string[] = [];
   emitted: Record<string, unknown>[] = [];
-  /** Nombre de relectures `GET elements` avant qu'une écriture devienne visible (latence du serveur). */
+  /** Number of `GET elements` read-backs before a write becomes visible (server latency). */
   visibleAfterReads = 0;
-  /** Actions acquittées mais sans effet (comme un 200 de Milanote qui n'écrit rien). */
+  /** Actions acknowledged but without effect (like a Milanote 200 that writes nothing). */
   dropActions = false;
-  /** Boards dont la lecture échoue. */
+  /** Boards whose read fails. */
   failingBoards = new Set<string>();
   presignFails = false;
   private pending: (() => void)[] = [];
   private readsSinceWrite = 0;
 
   constructor() {
-    this.add({ id: ROOT, elementType: 'BOARD', location: { rootBoard: true } as never, content: { title: 'Accueil' } });
+    this.add({ id: ROOT, elementType: 'BOARD', location: { rootBoard: true } as never, content: { title: 'Home' } });
     this.add({ id: BOARD, elementType: 'BOARD', location: { parentId: ROOT, section: 'CANVAS', position: { x: 0, y: 0 } }, content: { title: 'MCP-TEST' } });
-    this.add({ id: OTHER_BOARD, elementType: 'BOARD', location: { parentId: ROOT, section: 'CANVAS', position: { x: 40, y: 0 } }, content: { title: 'Autre' } });
+    this.add({ id: OTHER_BOARD, elementType: 'BOARD', location: { parentId: ROOT, section: 'CANVAS', position: { x: 40, y: 0 } }, content: { title: 'Other' } });
   }
 
   add(el: StoredElement): StoredElement {
@@ -55,7 +55,7 @@ export class FakeMilanote implements RestLike, SocketLike {
     return { elements };
   }
 
-  /** Descendants d'un board (le board, ses cartes, colonnes, listes et tâches), comme `GET boards?ids=`. */
+  /** Descendants of a board (the board, its cards, columns, lists and tasks), like `GET boards?ids=`. */
   private descendants(boardId: string): string[] {
     const out = [boardId];
     for (let i = 0; i < out.length; i++) {
@@ -71,7 +71,7 @@ export class FakeMilanote implements RestLike, SocketLike {
     if (path === 'boards') {
       const id = String(params.ids);
       if (this.failingBoards.has(id)) throw new MilanoteError(`Milanote GET boards : HTTP 404 BOARD_NOT_FOUND`, 404);
-      // Comme le vrai `loadAncestors=true` : le board, ses descendants et ses ancêtres.
+      // Like the real `loadAncestors=true`: the board, its descendants and its ancestors.
       const ancestors: string[] = [];
       for (let p = this.els.get(id)?.location?.parentId; p && this.els.has(p); p = this.els.get(p)?.location?.parentId) ancestors.push(p);
       return this.snapshot([...this.descendants(id), ...ancestors]) as T;
@@ -83,13 +83,13 @@ export class FakeMilanote implements RestLike, SocketLike {
     if (path === 'elements') {
       this.readsSinceWrite += 1;
       if (this.readsSinceWrite > this.visibleAfterReads) this.flush();
-      // Comme le vrai serveur : un élément à la corbeille n'est plus lisible ici (404 BOARD_DELETED dans `errors`).
+      // Like the real server: an element in the trash can no longer be read here (404 BOARD_DELETED in `errors`).
       const ids = String(params.ids).split(',');
       const live = ids.filter((id) => !this.els.get(id)?.location?.parentId?.endsWith('-trash'));
       const errors = Object.fromEntries(ids.filter((id) => !live.includes(id)).map((id) => [id, { error: { code: 'BOARD_DELETED', status: 404 } }]));
       return { ...this.snapshot(live), errors } as T;
     }
-    throw new Error(`GET inattendu : ${path}`);
+    throw new Error(`Unexpected GET: ${path}`);
   }
 
   async post<T>(path: string, body: unknown): Promise<T> {
@@ -99,8 +99,8 @@ export class FakeMilanote implements RestLike, SocketLike {
       const b = body as { elementId: string; filename: string };
       return { presignedUrl: `https://milanote.s3-accelerate.amazonaws.com/p/images/${b.elementId}/x/${b.filename}?fake-signature=s` } as T;
     }
-    if (path === '/media-service/api/link') return { link: { url: (body as { url: string }).url, title: 'Titre' }, mediaType: 'NO_MEDIA' } as T;
-    throw new Error(`POST inattendu : ${path}`);
+    if (path === '/media-service/api/link') return { link: { url: (body as { url: string }).url, title: 'Title' }, mediaType: 'NO_MEDIA' } as T;
+    throw new Error(`Unexpected POST: ${path}`);
   }
 
   async putSigned(): Promise<void> {
@@ -178,7 +178,7 @@ export function makeMilanote(fake: FakeMilanote, settings: Partial<Settings> = {
   });
 }
 
-/** En-tête PNG minimal (signature + IHDR) : suffit à readImageInfo. */
+/** Minimal PNG header (signature + IHDR): enough for readImageInfo. */
 export function tinyPng(width = 64, height = 32): Buffer {
   const b = Buffer.alloc(33);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);

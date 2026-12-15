@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-// Schémas tolérants (passthrough) : l'API interne peut ajouter des champs sans préavis.
-// Seuls les champs utilisés par le serveur sont typés. Voir docs/endpoints.md §3.
+// Lenient schemas (passthrough): the internal API may add fields without notice.
+// Only the fields used by the server are typed. See docs/endpoints.md §3.
 
 export const ELEMENT_TYPES = [
   'ALIAS', 'BOARD', 'COLUMN', 'CARD', 'LINK', 'LINE', 'IMAGE', 'FILE', 'COMMENT_THREAD', 'TASK_LIST',
@@ -11,8 +11,8 @@ export const ELEMENT_TYPES = [
 export const SECTIONS = ['CANVAS', 'INBOX', 'TRASH', 'DELETED', 'ATTACHED', 'QUICK_NOTES'] as const;
 
 /**
- * Coordonnée de position. Certaines cartes anciennes la stockent en texte (`"x": "12"`) : un texte numérique
- * est converti, toute autre valeur (texte vide, null, objet) est ignorée au lieu de faire échouer tout le board.
+ * Position coordinate. Some old elements store it as text (`"x": "12"`): numeric text
+ * is converted, any other value (empty text, null, object) is ignored instead of failing the whole board.
  */
 const Coordinate = z.preprocess((v) => {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
@@ -36,7 +36,7 @@ export const LocationSchema = z
   })
   .passthrough();
 
-/** Document ProseMirror (texte riche des notes et légendes). */
+/** ProseMirror document (rich text of notes and captions). */
 export interface PmNode {
   type: string;
   text?: string;
@@ -90,8 +90,8 @@ export const LinkUnfurlSchema = z
   .passthrough();
 export type LinkUnfurl = z.infer<typeof LinkUnfurlSchema>;
 
-/** Réponse de `POST /api/elements/attachments/presign` (upload d'image). */
+/** Response of `POST /api/elements/attachments/presign` (image upload). */
 export const PresignResponseSchema = z.object({ presignedUrl: z.url() }).passthrough();
 
-/** `GET users/me` : seuls les identifiants utiles sont lus ; la réponse brute contient des données sensibles. */
+/** `GET users/me`: only the useful ids are read; the raw response contains sensitive data. */
 export const UsersMeSchema = z.object({ user: z.object({ _id: z.string(), rootBoardId: z.string() }).passthrough() }).passthrough();

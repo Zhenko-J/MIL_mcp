@@ -7,14 +7,14 @@ export function registerListTrash(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'list_trash',
     {
-      title: "Lister la corbeille d'un board",
+      title: "List a board's trash",
       description:
-        "Liste les cartes mises à la corbeille d'un board Milanote (les plus récentes d'abord), avec la date et " +
-        "l'emplacement de restauration, pour retrouver les ids à passer à restore_elements. Lit la première page de la " +
-        'corbeille du compte (`hasMore` indique s’il en existe de plus anciennes, non lues). Lecture seule.',
+        'Lists the elements moved to the trash of a Milanote board (most recent first), with the date and ' +
+        'the restore location, to find the ids to pass to restore_elements. Reads the first page of the ' +
+        'account trash (`hasMore` tells whether older ones exist, not read). Read-only.',
       inputSchema: {
-        board_id: z.string().describe('Id (ou URL) du board'),
-        limit: z.number().int().min(1).max(200).default(50).describe('Nombre maximal de cartes renvoyées'),
+        board_id: z.string().describe('Board id (or URL)'),
+        limit: z.number().int().min(1).max(200).default(50).describe('Maximum number of elements returned'),
       },
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
@@ -22,7 +22,7 @@ export function registerListTrash(server: McpServer, mn: Milanote): void {
       run(async () => {
         const res = await mn.listTrash({ boardId: board_id, limit });
         return ok(
-          `${res.items.length} carte(s) dans la corbeille de ${res.boardId}${res.hasMore ? ' (corbeille du compte lue en partie : des cartes plus anciennes peuvent manquer)' : ''}.`,
+          `${res.items.length} element(s) in the trash of ${res.boardId}${res.hasMore ? ' (account trash partly read: older elements may be missing)' : ''}.`,
           res,
         );
       }),
@@ -33,22 +33,22 @@ export function registerRestoreElements(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'restore_elements',
     {
-      title: 'Restaurer depuis la corbeille',
+      title: 'Restore from the trash',
       description:
-        "Remet des cartes de la corbeille d'un board à leur emplacement d'origine (canvas, colonne), ou sur le canvas si " +
-        "cet emplacement n'existe plus. Ids donnés par list_trash ou par trash_elements. Écriture réelle seulement si " +
-        'MILANOTE_ENABLE_WRITE=1 ; dry_run=true renvoie l’action sans rien envoyer. Pas de nouvelle tentative automatique.',
+        "Puts elements from a board's trash back to their original location (canvas, column), or on the canvas if " +
+        'that location no longer exists. Ids given by list_trash or by trash_elements. Real write only if ' +
+        'MILANOTE_ENABLE_WRITE=1; dry_run=true returns the action without sending anything. No automatic retry.',
       inputSchema: {
-        board_id: z.string().describe('Id (ou URL) du board dont la corbeille contient les cartes'),
-        element_ids: z.array(z.string()).min(1).max(100).describe('Ids des cartes à restaurer'),
-        dry_run: z.boolean().default(false).describe("true : construit l'action sans l'envoyer"),
+        board_id: z.string().describe('Id (or URL) of the board whose trash contains the elements'),
+        element_ids: z.array(z.string()).min(1).max(100).describe('Ids of the elements to restore'),
+        dry_run: z.boolean().default(false).describe('true: builds the action without sending it'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     ({ board_id, element_ids, dry_run }) =>
       run(async () => {
         const res = await mn.restoreElements({ boardId: board_id, elementIds: element_ids, dryRun: dry_run });
-        return ok(res.dryRun ? `dry_run : ${element_ids.length} carte(s) non restaurée(s).` : `${res.restored.length} carte(s) restaurée(s) et confirmée(s).`, res);
+        return ok(res.dryRun ? `dry_run: ${element_ids.length} element(s) not restored.` : `${res.restored.length} element(s) restored and confirmed.`, res);
       }),
   );
 }

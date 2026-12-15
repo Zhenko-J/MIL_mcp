@@ -7,21 +7,21 @@ export function registerSessionStatus(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'session_status',
     {
-      title: 'État de la session Milanote',
+      title: 'Milanote session status',
       description:
-        'Indique si une session Milanote est disponible, sa source (fichier de « npm run session » ou variable), son ' +
-        'expiration en jours, si les écritures sont activées et l’état du rafraîchissement automatique. `check=true` ' +
-        'interroge Milanote pour vérifier que la session est acceptée. À appeler en premier quand un autre outil échoue ' +
-        'pour une raison de session. Ne renvoie jamais le jeton.',
-      inputSchema: { check: z.boolean().default(false).describe('true : vérifie la session auprès de Milanote (un appel REST)') },
+        'Tells whether a Milanote session is available, its source (file from "npm run session" or variable), its ' +
+        'expiry in days, whether writes are enabled and the state of automatic refresh. `check=true` ' +
+        'queries Milanote to verify that the session is accepted. Call it first when another tool fails ' +
+        'for a session reason. Never returns the token.',
+      inputSchema: { check: z.boolean().default(false).describe('true: checks the session with Milanote (one REST call)') },
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
     ({ check }) =>
       run(async () => {
         const s = await mn.sessionStatus({ check });
         const summary = !s.configured
-          ? 'Aucune session Milanote utilisable.'
-          : `Session ${s.source}${s.daysLeft !== undefined ? `, expire dans ${s.daysLeft} j` : ''}${s.valid === undefined ? '' : s.valid ? ', acceptée par Milanote' : ', REFUSÉE par Milanote'} ; écritures ${s.writesEnabled ? 'activées' : 'désactivées'}.`;
+          ? 'No usable Milanote session.'
+          : `Session ${s.source}${s.daysLeft !== undefined ? `, expires in ${s.daysLeft} d` : ''}${s.valid === undefined ? '' : s.valid ? ', accepted by Milanote' : ', REFUSED by Milanote'}; writes ${s.writesEnabled ? 'enabled' : 'disabled'}.`;
         return ok(summary, s);
       }),
   );

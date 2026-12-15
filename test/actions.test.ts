@@ -6,7 +6,7 @@ import { fixture, TEST_BOARD_ID } from './helpers.js';
 
 const ctx = { userId: '000000000000000000000001', ids: new IdSource(), now: 1_791_469_645_289 };
 
-test('ELEMENT_CREATE a la même forme que la capture du client web (hors `tokens`)', () => {
+test('ELEMENT_CREATE has the same shape as the web client capture (except `tokens`)', () => {
   const captured = fixture<Record<string, unknown>>('ws-06-create-card.json');
   const built = buildElementCreate(ctx, {
     id: 'x',
@@ -22,14 +22,14 @@ test('ELEMENT_CREATE a la même forme que la capture du client web (hors `tokens
   assert.deepEqual(built.channels, [TEST_BOARD_ID]);
 });
 
-test('ELEMENT_SET_TYPE reprend les champs de la capture du lien', () => {
+test('ELEMENT_SET_TYPE carries the fields of the link capture', () => {
   const captured = fixture<Record<string, unknown>>('ws-05-set-type-link.json');
   const built = buildElementSetType(ctx, { id: 'x', elementType: 'LINK', boardId: TEST_BOARD_ID, changes: {} });
   const expected = Object.keys(captured).filter((k) => k !== 'tokens').sort();
   assert.deepEqual(Object.keys(built).sort(), expected);
 });
 
-test('ELEMENT_UPDATE reprend les champs de la capture de l’image (hors `tokens`)', () => {
+test('ELEMENT_UPDATE carries the fields of the image capture (except `tokens`)', () => {
   const captured = fixture<Record<string, unknown>>('ws-09-update-image.json');
   const built = buildElementUpdate(ctx, { id: '1Xe000TESTCL05', elementType: 'IMAGE', boardId: TEST_BOARD_ID, changes: { image: {} } });
   const expected = Object.keys(captured).filter((k) => k !== 'tokens').sort();
@@ -39,7 +39,7 @@ test('ELEMENT_UPDATE reprend les champs de la capture de l’image (hors `tokens
   assert.deepEqual(Object.keys(built.updates[0]!).sort(), ['changes', 'id']);
 });
 
-test('ELEMENT_CREATE d’une tâche : parent = liste, section INBOX, position {index, score}', () => {
+test('ELEMENT_CREATE of a task: parent = list, INBOX section, position {index, score}', () => {
   const built = buildElementCreate(ctx, {
     id: 't1',
     elementType: 'TASK',
@@ -54,7 +54,7 @@ test('ELEMENT_CREATE d’une tâche : parent = liste, section INBOX, position {i
   assert.equal(built.activity.boardId, TEST_BOARD_ID);
 });
 
-test('ELEMENT_UPDATE du titre d’un board : canaux parent + nouveau board, comme la capture', () => {
+test('ELEMENT_UPDATE of a board title: parent + new board channels, like the capture', () => {
   const captured = fixture<{ channels: string[] }>('ws-03-update-board-title.json');
   const built = buildElementUpdate(ctx, {
     id: TEST_BOARD_ID,
@@ -66,7 +66,7 @@ test('ELEMENT_UPDATE du titre d’un board : canaux parent + nouveau board, comm
   assert.deepEqual(built.channels, captured.channels);
 });
 
-test('ELEMENT_MOVE_MULTI vers la corbeille reprend la capture (hors `tokens`)', () => {
+test('ELEMENT_MOVE_MULTI to the trash matches the capture (except `tokens`)', () => {
   const captured = fixture<Record<string, unknown>>('ws-10-trash-element.json');
   const built = buildElementTrash(ctx, {
     boardId: TEST_BOARD_ID,
@@ -83,7 +83,7 @@ test('ELEMENT_MOVE_MULTI vers la corbeille reprend la capture (hors `tokens`)', 
   assert.deepEqual(built.activity.elementTypes, { '1Xe000TESTCL03': 'LINK' });
 });
 
-test('ELEMENT_MOVE_MULTI « DROP » : mêmes champs que les captures (restaurer, colonne, autre board)', () => {
+test('ELEMENT_MOVE_MULTI "DROP": same fields as the captures (restore, column, other board)', () => {
   for (const name of ['ws-11-restore-element.json', 'ws-13-move-into-column.json', 'ws-14-move-to-board.json']) {
     const captured = fixture<{
       moves: { id: string; location: Record<string, unknown>; from: Record<string, unknown> }[];
@@ -105,7 +105,7 @@ test('ELEMENT_MOVE_MULTI « DROP » : mêmes champs que les captures (restaurer,
   }
 });
 
-test('Colonne : ELEMENT_CREATE et mise à jour du titre ont la forme capturée', () => {
+test('Column: ELEMENT_CREATE and title update have the captured shape', () => {
   const create = fixture<Record<string, unknown> & { meta: object; content: object }>('ws-12-create-column.json');
   const built = buildElementCreate(ctx, { id: 'c', elementType: 'COLUMN', boardId: TEST_BOARD_ID, position: { x: 1, y: 2, score: 3 }, content: { title: null } });
   assert.deepEqual(Object.keys(built).sort(), Object.keys(create).filter((k) => k !== 'tokens').sort());

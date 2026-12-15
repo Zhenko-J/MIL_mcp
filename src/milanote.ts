@@ -26,23 +26,23 @@ import { markdownToDoc } from './text/markdown.js';
 import { docToText, textToDoc } from './text/prosemirror.js';
 import { VERSION } from './version.js';
 
-/** Relectures après écriture : délais successifs (ms). L'acquittement socket ne prouve rien (docs/endpoints.md §1). */
+/** Read-backs after a write: successive delays (ms). The socket acknowledgement proves nothing (docs/endpoints.md §1). */
 const CONFIRM_DELAYS_MS = [1_500, 2_500, 4_000];
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const MAX_EXPORT_BOARDS = 25;
 const DEFAULT_CARD_WIDTH = 34;
-/** Palette envoyée par le client web à la création d'un board (fixture ws-02). */
+/** Palette sent by the web client when it creates a board (fixture ws-02). */
 const DEFAULT_BOARD_PALETTE = ['#7db4c0', '#80c7ca', '#a8dadc', '#c9d4c7', '#e4d1b6', '#f09035', '#ed6c18'];
 
 export interface WriteResult {
   dryRun: boolean;
   elementId: string;
   boardId: string;
-  /** dry_run : actions qui seraient envoyées. Écriture réelle : seulement leur nombre (`actionsSent`). */
+  /** dry_run: actions that would be sent. Real write: only their count (`actionsSent`). */
   actions?: object[];
   actionsSent?: number;
   element?: ElementSummary;
-  /** add_task : ids des tâches créées. */
+  /** add_task: ids of the created tasks. */
   taskIds?: string[];
 }
 
@@ -53,7 +53,7 @@ export interface SessionStatus {
   file?: string;
   expires?: string | null;
   daysLeft?: number;
-  /** Résultat de `GET users/me` (seulement avec `check`). */
+  /** Result of `GET users/me` (only with `check`). */
   valid?: boolean;
   rootBoardId?: string;
   writesEnabled: boolean;
@@ -62,7 +62,7 @@ export interface SessionStatus {
   hint?: string;
 }
 
-/** Rafraîchissement de session (src/session-refresh.ts), injectable pour les tests. */
+/** Session refresh (src/session-refresh.ts), injectable for tests. */
 export interface RefresherLike {
   state: RefreshState;
   maybeRefresh(): void;
@@ -71,7 +71,7 @@ export interface RefresherLike {
 export interface MilanoteDeps {
   rest?: RestLike;
   socket?: SocketLike;
-  /** Attente entre relectures ; remplaçable dans les tests. */
+  /** Wait between read-backs; replaceable in tests. */
   sleep?: (ms: number) => Promise<void>;
   refresher?: RefresherLike;
 }
@@ -81,7 +81,7 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 const errMsg = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const normalizeText = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
-/** Façade lecture/écriture utilisée par les outils MCP. */
+/** Read/write facade used by the MCP tools. */
 export class Milanote {
   private readonly rest: RestLike;
   private readonly socket: SocketLike;
@@ -90,7 +90,7 @@ export class Milanote {
   private readonly ids = new IdSource();
   private readonly boardCache: TtlCache<ElementsResponse>;
   private identity?: { token: string; value: Promise<{ userId: string; rootBoardId: string }> };
-  /** File d'écriture : une écriture réelle à la fois (lecture du board, position, envoi, relecture). */
+  /** Write queue: one real write at a time (board read, position, send, read-back). */
   private writeChain: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -105,19 +105,19 @@ export class Milanote {
     this.boardCache = new TtlCache(settings.cacheTtlMs);
   }
 
-  // ---------------------------------------------------------------- session et identité
+  // ---------------------------------------------------------------- session and identity
 
-  /** Session courante ; déclenche au passage un rafraîchissement en arrière-plan si elle manque ou expire bientôt. */
+  /** Current session; along the way, triggers a background refresh if it is missing or expires soon. */
   private session(): ResolvedAuth {
     this.refresher?.maybeRefresh();
     return this.auth.current();
   }
 
-  /** Identité du compte : connue du JWT, sinon lue dans `GET users/me` (une fois par session). */
+  /** Account identity: known from the JWT, otherwise read from `GET users/me` (once per session). */
   whoami({ fresh = false } = {}): Promise<{ userId: string; rootBoardId: string }> {
     const s = this.session();
     if (s.userId && s.rootBoardId) return Promise.resolve({ userId: s.userId, rootBoardId: s.rootBoardId });
-    if (this.identity && this.identity.token !== s.auth.token) this.boardCache.clear(); // autre session : rien de l'ancienne
+    if (this.identity && this.identity.token !== s.auth.token) this.boardCache.clear(); // other session: nothing from the old one
     if (fresh || !this.identity || this.identity.token !== s.auth.token) {
       const value = this.rest.get<unknown>('users/me').then((raw) => {
         const me = UsersMeSchema.parse(raw);
@@ -126,13 +126,13 @@ export class Milanote {
       const entry = { token: s.auth.token, value };
       this.identity = entry;
       value.catch(() => {
-        if (this.identity === entry) this.identity = undefined; // nouvel essai au prochain appel
+        if (this.identity === entry) this.identity = undefined; // retry on the next call
       });
     }
     return this.identity!.value;
   }
 
-  /** État de la session, sans jamais renvoyer le jeton. `check` interroge Milanote (`users/me`). */
+  /** Session state, never returning the token. `check` queries Milanote (`users/me`). */
   async sessionStatus({ check = false } = {}): Promise<SessionStatus> {
     const base: SessionStatus = {
       version: VERSION,
@@ -144,7 +144,7 @@ export class Milanote {
     try {
       s = this.session();
     } catch (err) {
-      return { ...base, autoRefresh: this.refresher?.state ?? 'disabled', error: errMsg(err), hint: 'Lancer « npm run session » dans le dossier du serveur.' };
+      return { ...base, autoRefresh: this.refresher?.state ?? 'disabled', error: errMsg(err), hint: 'Run "npm run session" in the server folder.' };
     }
     const out: SessionStatus = { ...base, configured: true, source: s.source, autoRefresh: this.refresher?.state ?? 'disabled' };
     if (s.file) out.file = s.file;
@@ -168,14 +168,14 @@ export class Milanote {
     return { userId: (await this.whoami()).userId, ids: this.ids };
   }
 
-  /** Accepte un id ou une URL Milanote. */
+  /** Accepts a Milanote id or URL. */
   boardIdOf(input: string): string {
     const id = extractElementId(input);
-    if (!id) throw new MilanoteError(`Identifiant de board invalide : ${input} (id de 14 caractères ou URL app.milanote.com attendu).`);
+    if (!id) throw new MilanoteError(`Invalid board id: ${input} (expected a 14-character id or an app.milanote.com URL).`);
     return id;
   }
 
-  // ---------------------------------------------------------------- lectures
+  // ---------------------------------------------------------------- reads
 
   async fetchBoard(boardInput: string, { fresh = false } = {}): Promise<ElementsResponse> {
     const boardId = this.boardIdOf(boardInput);
@@ -184,7 +184,7 @@ export class Milanote {
     if (cached) return cached;
     const raw = await this.rest.get<unknown>('boards', { ids: boardId, excludeSelf: false, loadAncestors: true });
     const resp = ElementsResponseSchema.parse(raw);
-    if (!resp.elements[boardId]) throw new MilanoteError(`Board introuvable ou inaccessible : ${boardId}`, 404);
+    if (!resp.elements[boardId]) throw new MilanoteError(`Board not found or not accessible: ${boardId}`, 404);
     this.boardCache.set(boardId, resp);
     return resp;
   }
@@ -200,9 +200,9 @@ export class Milanote {
   }
 
   /**
-   * Markdown d'un board, rendu côté client depuis les lectures REST. `depth` > 0 charge les sous-boards
-   * (alias compris) en largeur d'abord, dans la limite de MAX_EXPORT_BOARDS appels. Un sous-board illisible
-   * (supprimé, partagé puis retiré…) est seulement cité et listé dans `skipped` ; seul le board demandé est obligatoire.
+   * Markdown of a board, rendered client-side from the REST reads. `depth` > 0 loads sub-boards
+   * (aliases included) breadth-first, up to MAX_EXPORT_BOARDS calls. An unreadable sub-board
+   * (deleted, shared then removed…) is only mentioned and listed in `skipped`; only the requested board is mandatory.
    */
   async exportBoardMarkdown(args: { boardId: string; depth: number }): Promise<{
     boardId: string;
@@ -236,8 +236,8 @@ export class Milanote {
         }
         boards.set(id, resp);
         if (level < args.depth) {
-          // Seulement les sous-boards posés sur ce board ou dans ses colonnes : la réponse contient aussi les
-          // ancêtres (`loadAncestors`), qu'il ne faut pas parcourir.
+          // Only the sub-boards placed on this board or in its columns: the response also contains the
+          // ancestors (`loadAncestors`), which must not be walked.
           const containers = this.containersOf(resp, id);
           for (const el of Object.values(resp.elements)) {
             if (el.id === id || !['BOARD', 'ALIAS'].includes(el.elementType)) continue;
@@ -254,8 +254,8 @@ export class Milanote {
   }
 
   /**
-   * Recherche serveur `GET boards/search` (même appel que la loupe du client web, capturé le 2026-10-09 :
-   * `sort=viewed`, `locale=fr-FR`). Renvoie des boards avec les cartes qui matchent. Jamais la réponse brute.
+   * Server search `GET boards/search` (same call as the web client's magnifier, captured on 2026-10-09:
+   * `sort=viewed`, `locale=fr-FR`). Returns boards with the matching elements. Never the raw response.
    */
   async searchBoards(args: { query: string; limit: number; sort?: 'viewed' | 'modified' }): Promise<{ query: string; total: number; hits: SearchHit[] }> {
     this.session();
@@ -269,13 +269,13 @@ export class Milanote {
     return { query: args.query, total, hits: hits.slice(0, args.limit) };
   }
 
-  // ---------------------------------------------------------------- mécanique d'écriture
+  // ---------------------------------------------------------------- write mechanics
 
   private assertWritable(dryRun: boolean): void {
     if (!dryRun && !this.settings.enableWrite) throw new MilanoteWriteDisabledError();
   }
 
-  /** Une écriture réelle à la fois : deux appels simultanés calculeraient la même position de carte. */
+  /** One real write at a time: two simultaneous calls would compute the same element position. */
   private write<T>(dryRun: boolean, fn: () => Promise<T>): Promise<T> {
     this.assertWritable(dryRun);
     if (dryRun) return fn();
@@ -285,9 +285,9 @@ export class Milanote {
   }
 
   /**
-   * Relit des éléments après écriture jusqu'à ce que `check` ne signale plus rien (au plus 3 relectures espacées).
-   * `check` renvoie la raison d'un échec (élément absent, contenu différent…) ou undefined si l'élément est conforme.
-   * Les relectures sont des lectures : aucune écriture n'est jamais renvoyée.
+   * Reads elements back after a write until `check` reports nothing (at most 3 spaced read-backs).
+   * `check` returns the reason for a failure (missing element, different content…) or undefined if the element matches.
+   * Read-backs are reads: no write is ever sent again.
    */
   private async confirm(
     subject: string,
@@ -304,22 +304,22 @@ export class Milanote {
         const el = resp.elements[id];
         found.set(id, el);
         const why = check(el, id);
-        if (why) problems.push(`${id} : ${why}`);
+        if (why) problems.push(`${id}: ${why}`);
       }
       if (problems.length === 0) return found;
     }
-    throw new MilanoteUnconfirmedWriteError(subject, `après ${CONFIRM_DELAYS_MS.length} relectures (${problems.slice(0, 3).join(' ; ')})`);
+    throw new MilanoteUnconfirmedWriteError(subject, `after ${CONFIRM_DELAYS_MS.length} read-backs (${problems.slice(0, 3).join('; ')})`);
   }
 
-  /** Relecture d'un seul élément, avec son résumé. */
+  /** Read-back of a single element, with its summary. */
   private async confirmOne(id: string, check: (el: Element) => string | undefined): Promise<ElementSummary> {
-    const found = await this.confirm(`l'élément ${id}`, [id], (el) => (el ? check(el) : 'introuvable'));
+    const found = await this.confirm(`element ${id}`, [id], (el) => (el ? check(el) : 'not found'));
     return summarizeElement(found.get(id)!);
   }
 
   /**
-   * Étapes qui suivent une création : en cas d'échec, la carte déjà créée (acquittée) est mise à la corbeille du board
-   * (restaurable) au lieu d'être laissée vide. Ce n'est pas une nouvelle tentative : l'erreur est toujours renvoyée.
+   * Steps that follow a creation: on failure, the element already created (acknowledged) is moved to the board's trash
+   * (restorable) instead of being left empty. This is not a retry: the error is always returned.
    */
   private async afterCreate<T>(
     emit: Emit,
@@ -340,12 +340,12 @@ export class Milanote {
       }
       const what = created.map((m) => m.id).join(', ');
       throw new MilanoteError(
-        `${errMsg(err)} — ${cleaned ? `élément(s) ${what} créé(s) puis mis à la corbeille du board (restaurables)` : `élément(s) ${what} laissé(s) sur le board (mise à la corbeille impossible)`}.`,
+        `${errMsg(err)} — ${cleaned ? `element(s) ${what} created then moved to the board's trash (restorable)` : `element(s) ${what} left on the board (could not move to trash)`}.`,
       );
     }
   }
 
-  // ---------------------------------------------------------------- écritures
+  // ---------------------------------------------------------------- writes
 
   async addNote(args: { boardId: string; title?: string; body: string; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
@@ -365,22 +365,22 @@ export class Milanote {
       this.boardCache.delete(boardId);
       const expected = normalizeText(docToText(doc));
       const element = await this.confirmOne(id, (el) =>
-        el.elementType !== 'CARD' ? `type ${el.elementType}` : normalizeText(docToText(el.content.textContent)) !== expected ? 'texte différent' : undefined,
+        el.elementType !== 'CARD' ? `type ${el.elementType}` : normalizeText(docToText(el.content.textContent)) !== expected ? 'different text' : undefined,
       );
       return { dryRun: false, elementId: id, boardId, actionsSent: 1, element };
     });
   }
 
   /**
-   * Remplace (ou complète) le texte d'une note existante : ELEMENT_UPDATE de `textContent`, avec la version lue
-   * (`meta.modifiedVersionId`) et une nouvelle version, comme le client web (fixture ws-07).
+   * Replaces (or appends to) the text of an existing note: ELEMENT_UPDATE of `textContent`, with the version read
+   * (`meta.modifiedVersionId`) and a new version, like the web client (fixture ws-07).
    */
   async editNote(args: { boardId: string; elementId: string; title?: string; body: string; mode: 'replace' | 'append'; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
     return this.write(args.dryRun, async () => {
       const resp = await this.fetchBoard(boardId, { fresh: true });
       const el = this.cardOf(resp, boardId, args.elementId);
-      if (el.elementType !== 'CARD') throw new MilanoteError(`${args.elementId} n'est pas une note (type ${el.elementType}).`);
+      if (el.elementType !== 'CARD') throw new MilanoteError(`${args.elementId} is not a note (type ${el.elementType}).`);
       const added = markdownToDoc([...(args.title ? [args.title] : []), args.body].join('\n'), () => this.ids.blockKey());
       const current = rec(el.content.textContent) as unknown as PmNode;
       const doc: PmNode =
@@ -400,14 +400,14 @@ export class Milanote {
       await this.socket.withConnection(ctx.userId, (emit) => emit(update));
       this.boardCache.delete(boardId);
       const expected = normalizeText(docToText(doc));
-      const element = await this.confirmOne(el.id, (e) => (normalizeText(docToText(e.content.textContent)) !== expected ? 'texte différent' : undefined));
+      const element = await this.confirmOne(el.id, (e) => (normalizeText(docToText(e.content.textContent)) !== expected ? 'different text' : undefined));
       return { dryRun: false, elementId: el.id, boardId, actionsSent: 1, element };
     });
   }
 
   async addLink(args: { boardId: string; url: string; title?: string; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
-    const url = new URL(args.url).toString(); // rejette une URL invalide avant toute écriture
+    const url = new URL(args.url).toString(); // rejects an invalid URL before any write
     return this.write(args.dryRun, async () => {
       const resp = await this.fetchBoard(boardId, { fresh: true });
       const id = this.ids.nextElementId();
@@ -422,7 +422,7 @@ export class Milanote {
       const setType = (changes: Record<string, unknown>) => buildElementSetType(ctx, { id, elementType: 'LINK', boardId, changes });
 
       if (args.dryRun) {
-        const preview = setType({ link: { url, title: args.title ?? '<titre récupéré par /media-service/api/link>' }, mediaType: 'NO_MEDIA' });
+        const preview = setType({ link: { url, title: args.title ?? '<title fetched by /media-service/api/link>' }, mediaType: 'NO_MEDIA' });
         return { dryRun: true, elementId: id, boardId, actions: [create, preview] };
       }
 
@@ -435,24 +435,24 @@ export class Milanote {
       this.boardCache.delete(boardId);
       const element = await this.confirmOne(id, (el) => {
         const link = rec(el.content.link);
-        return str(link.url) ?? str(el.content.url) ? undefined : 'carte lien sans URL';
+        return str(link.url) ?? str(el.content.url) ? undefined : 'link card without URL';
       });
       return { dryRun: false, elementId: id, boardId, actionsSent: 2, element };
     });
   }
 
   /**
-   * Image : ELEMENT_CREATE (image:null) → presign → PUT S3 → ELEMENT_UPDATE (image + file) → relecture.
-   * Séquence observée sur le client web (docs/endpoints.md §4, fixtures ws-08, http-presign-*, ws-09).
-   * Un échec après la création met la carte vide à la corbeille du board (restaurable) et le dit dans l'erreur.
+   * Image: ELEMENT_CREATE (image:null) → presign → PUT S3 → ELEMENT_UPDATE (image + file) → read-back.
+   * Sequence observed in the web client (docs/endpoints.md §4, fixtures ws-08, http-presign-*, ws-09).
+   * A failure after the creation moves the empty card to the board's trash (restorable) and says so in the error.
    */
   async addImage(args: { boardId: string; filePath: string; caption?: string; width?: number; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
     this.assertWritable(args.dryRun);
     const filePath = path.resolve(args.filePath);
     const stat = await fs.stat(filePath).catch(() => undefined);
-    if (!stat?.isFile()) throw new MilanoteError(`Fichier image introuvable : ${filePath}`);
-    if (stat.size > MAX_IMAGE_BYTES) throw new MilanoteError(`Image trop volumineuse (${stat.size} octets, max ${MAX_IMAGE_BYTES}).`);
+    if (!stat?.isFile()) throw new MilanoteError(`Image file not found: ${filePath}`);
+    if (stat.size > MAX_IMAGE_BYTES) throw new MilanoteError(`Image too large (${stat.size} bytes, max ${MAX_IMAGE_BYTES}).`);
     const bytes = await fs.readFile(filePath);
     let info: ReturnType<typeof readImageInfo>;
     try {
@@ -481,7 +481,7 @@ export class Milanote {
           boardId,
           changes: {
             image: { width: info.width, height: info.height, original, transparent: info.transparent },
-            // Largeur de la carte en unités de grille (10 px) ; 34 = largeur d'une note standard (captures).
+            // Card width in grid units (10 px); 34 = width of a standard note (captures).
             width: args.width ?? DEFAULT_CARD_WIDTH,
             file: { type: 'IMAGE', ext: info.ext, mime: info.mime, filename, size: stat.size, lastModified: Math.floor(stat.mtimeMs) },
             ...(args.caption ? { caption: textToDoc(args.caption.split(/\r?\n/), () => this.ids.blockKey()), showCaption: true } : {}),
@@ -490,7 +490,7 @@ export class Milanote {
 
       if (args.dryRun) {
         const presign = { type: 'REST', request: 'POST /api/elements/attachments/presign', body: presignBody };
-        return { dryRun: true, elementId: id, boardId, actions: [create, presign, update('<URL renvoyée par presign>')] };
+        return { dryRun: true, elementId: id, boardId, actions: [create, presign, update('<URL returned by presign>')] };
       }
 
       await this.socket.withConnection(ctx.userId, async (emit) => {
@@ -500,21 +500,21 @@ export class Milanote {
           try {
             const presigned = PresignResponseSchema.parse(await this.rest.post<unknown>('elements/attachments/presign', presignBody));
             await this.rest.putSigned(presigned.presignedUrl, bytes, info.mime);
-            // Le fichier est servi par Milanote sous /media + chemin S3 (observé : ws-09 contre http-presign-response).
+            // The file is served by Milanote under /media + S3 path (observed: ws-09 against http-presign-response).
             original = `${this.settings.baseUrl}/media${new URL(presigned.presignedUrl).pathname}`;
           } catch (err) {
-            throw new MilanoteError(`Téléversement de l'image échoué : ${errMsg(err)}`);
+            throw new MilanoteError(`Image upload failed: ${errMsg(err)}`);
           }
           await emit(update(original));
         });
       });
       this.boardCache.delete(boardId);
-      const element = await this.confirmOne(id, (el) => (str(rec(el.content.image).original) ? undefined : 'image sans fichier'));
+      const element = await this.confirmOne(id, (el) => (str(rec(el.content.image).original) ? undefined : 'image without file'));
       return { dryRun: false, elementId: id, boardId, actionsSent: 2, element };
     });
   }
 
-  /** Sous-board : ELEMENT_CREATE (contenu vide, palette par défaut) puis ELEMENT_UPDATE du titre (ws-02, ws-03). */
+  /** Sub-board: ELEMENT_CREATE (empty content, default palette) then ELEMENT_UPDATE of the title (ws-02, ws-03). */
   async createBoard(args: { parentBoardId: string; title: string; color?: string; dryRun: boolean }): Promise<WriteResult> {
     const parentId = this.boardIdOf(args.parentBoardId);
     return this.write(args.dryRun, async () => {
@@ -541,14 +541,14 @@ export class Milanote {
         await this.afterCreate(emit, ctx, parentId, [{ id, elementType: 'BOARD', location: create.location }], () => emit(update));
       });
       this.boardCache.delete(parentId);
-      const element = await this.confirmOne(id, (el) => (str(el.content.title) === args.title ? undefined : 'titre différent'));
+      const element = await this.confirmOne(id, (el) => (str(el.content.title) === args.title ? undefined : 'different title'));
       return { dryRun: false, elementId: id, boardId: parentId, actionsSent: 2, element };
     });
   }
 
   /**
-   * Liste de tâches : TASK_LIST sur le canvas, puis une TASK par entrée, enfant de la liste en section INBOX avec
-   * position {index, score: index × 65536} (forme relevée sur des listes existantes, validée au test de fumée).
+   * Task list: TASK_LIST on the canvas, then one TASK per entry, child of the list in the INBOX section with
+   * position {index, score: index × 65536} (shape taken from existing lists, validated by the smoke test).
    */
   async addTaskList(args: { boardId: string; title?: string; tasks: string[]; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
@@ -584,16 +584,16 @@ export class Milanote {
         });
       });
       this.boardCache.delete(boardId);
-      const found = await this.confirm(`la liste ${listId}`, [listId, ...taskIds], (el, id) =>
-        !el ? 'introuvable' : id === listId ? (el.elementType === 'TASK_LIST' ? undefined : `type ${el.elementType}`) : el.elementType === 'TASK' ? undefined : `type ${el.elementType}`,
+      const found = await this.confirm(`list ${listId}`, [listId, ...taskIds], (el, id) =>
+        !el ? 'not found' : id === listId ? (el.elementType === 'TASK_LIST' ? undefined : `type ${el.elementType}`) : el.elementType === 'TASK' ? undefined : `type ${el.elementType}`,
       );
       return { dryRun: false, elementId: listId, boardId, actionsSent: actions.length, element: summarizeElement(found.get(listId)!), taskIds };
     });
   }
 
   /**
-   * Coche ou décoche des tâches : ELEMENT_UPDATE de `isComplete`. Forme non capturée mais vérifiée le 2026-11-16 dans
-   * le client web (case cochée, texte grisé) ; `completed` est accepté par le serveur sans effet visible, d'où ce choix.
+   * Checks or unchecks tasks: ELEMENT_UPDATE of `isComplete`. Shape not captured but checked on 2026-11-16 in
+   * the web client (box checked, text greyed out); `completed` is accepted by the server with no visible effect, hence this choice.
    */
   async setTasksDone(args: { boardId: string; taskIds: string[]; done: boolean; dryRun: boolean }): Promise<{
     dryRun: boolean;
@@ -610,7 +610,7 @@ export class Milanote {
         const el = resp.elements[id];
         const list = el?.location?.parentId ? resp.elements[el.location.parentId] : undefined;
         if (!el || el.elementType !== 'TASK' || !list || list.elementType !== 'TASK_LIST' || !owners.has(list.location?.parentId ?? '')) {
-          throw new MilanoteError(`${id} n'est pas une tâche d'une liste du board ${boardId}.`);
+          throw new MilanoteError(`${id} is not a task of a list on board ${boardId}.`);
         }
       }
       const ctx = await this.ctx();
@@ -622,16 +622,16 @@ export class Milanote {
         for (const a of actions) await emit(a);
       });
       this.boardCache.delete(boardId);
-      const found = await this.confirm(`${args.taskIds.length} tâche(s)`, args.taskIds, (el) =>
-        !el ? 'introuvable' : isTaskDone(el) === args.done ? undefined : `toujours ${args.done ? 'non cochée' : 'cochée'}`,
+      const found = await this.confirm(`${args.taskIds.length} task(s)`, args.taskIds, (el) =>
+        !el ? 'not found' : isTaskDone(el) === args.done ? undefined : `still ${args.done ? 'unchecked' : 'checked'}`,
       );
       return { dryRun: false, boardId, actionsSent: actions.length, tasks: args.taskIds.map((id) => ({ id, done: isTaskDone(found.get(id)!) })) };
     });
   }
 
   /**
-   * Corbeille du board (geste « Suppr » du client web, capturé le 2026-10-09). Les cartes doivent être des enfants
-   * directs du board ou d'une de ses colonnes. Confirmation : relecture, section `TRASH` attendue (ou carte absente).
+   * Board trash (the web client's "Del" gesture, captured on 2026-10-09). The elements must be direct children
+   * of the board or of one of its columns. Confirmation: read-back, `TRASH` section expected (or element missing).
    */
   async trashElements(args: { boardId: string; elementIds: string[]; dryRun: boolean }): Promise<{
     dryRun: boolean;
@@ -652,17 +652,17 @@ export class Milanote {
       if (args.dryRun) return { dryRun: true, boardId, actions: [action], trashed: [] };
       await this.socket.withConnection(ctx.userId, (emit) => emit(action));
       this.boardCache.delete(boardId);
-      await this.confirm(`${args.elementIds.length} carte(s) à mettre à la corbeille`, args.elementIds, (el) =>
-        !el || el.location?.section === 'TRASH' || el.location?.parentId === `${boardId}-trash` ? undefined : 'toujours sur le board',
+      await this.confirm(`${args.elementIds.length} element(s) to move to the trash`, args.elementIds, (el) =>
+        !el || el.location?.section === 'TRASH' || el.location?.parentId === `${boardId}-trash` ? undefined : 'still on the board',
       );
       return { dryRun: false, boardId, actionsSent: 1, trashed: args.elementIds };
     });
   }
 
   /**
-   * Corbeille d'un board : `GET users/me/trash?other-users=false` (appel du panneau Corbeille, capturé le 2026-11-16)
-   * renvoie la corbeille de tout le compte, les plus récents d'abord, par pages ; seuls les éléments dont le parent est
-   * `<boardId>-trash` sont gardés. La page suivante n'a pas été capturée : seule la 1re page est lue (`hasMore` le dit).
+   * Trash of a board: `GET users/me/trash?other-users=false` (call made by the Trash panel, captured on 2026-11-16)
+   * returns the trash of the whole account, most recent first, in pages; only the elements whose parent is
+   * `<boardId>-trash` are kept. The next page was not captured: only the 1st page is read (`hasMore` says so).
    */
   async listTrash(args: { boardId: string; limit: number }): Promise<{
     boardId: string;
@@ -686,7 +686,7 @@ export class Milanote {
     return { boardId, items, accountTrashScanned: all.length, hasMore };
   }
 
-  /** 1re page de la corbeille du compte. Un élément à la corbeille est illisible par `GET elements` (404 BOARD_DELETED). */
+  /** 1st page of the account trash. An element in the trash cannot be read by `GET elements` (404 BOARD_DELETED). */
   private async accountTrash(): Promise<{ all: Element[]; hasMore: boolean }> {
     this.session();
     const raw = rec(await this.rest.get<unknown>('users/me/trash', { 'other-users': false }));
@@ -695,8 +695,8 @@ export class Milanote {
   }
 
   /**
-   * Restaure des éléments de la corbeille d'un board à leur emplacement d'origine (`restoreLocation`), ou sur le canvas
-   * si ce parent n'existe plus. `ELEMENT_MOVE_MULTI` « DROP » depuis `<boardId>-trash` (ws-11).
+   * Restores elements from a board's trash to their original location (`restoreLocation`), or onto the canvas
+   * if that parent no longer exists. `ELEMENT_MOVE_MULTI` "DROP" from `<boardId>-trash` (ws-11).
    */
   async restoreElements(args: { boardId: string; elementIds: string[]; dryRun: boolean }): Promise<{
     dryRun: boolean;
@@ -714,12 +714,12 @@ export class Milanote {
       const inTrash = new Map(trash.all.map((e) => [e.id, e]));
       let canvas = nextCanvasPosition(board, boardId);
       const moves = args.elementIds.map((id) => {
-        if (!isElementId(id)) throw new MilanoteError(`Identifiant invalide : ${id}`);
+        if (!isElementId(id)) throw new MilanoteError(`Invalid id: ${id}`);
         const el = inTrash.get(id);
         if (!el || el.location?.parentId !== trashId) {
           throw new MilanoteError(
-            `${id} n'est pas dans la corbeille du board ${boardId}` +
-              (trash.hasMore ? ' (ou trop ancien : seule la 1re page de la corbeille du compte est lue, à restaurer dans le client web).' : '.'),
+            `${id} is not in the trash of board ${boardId}` +
+              (trash.hasMore ? ' (or too old: only the 1st page of the account trash is read; restore it in the web client).' : '.'),
           );
         }
         const restore = rec(rec(el.location.position).restoreLocation) as ElementLocation;
@@ -739,17 +739,17 @@ export class Milanote {
       await this.socket.withConnection(ctx.userId, (emit) => emit(action));
       this.boardCache.delete(boardId);
       const want = new Map(moves.map((m) => [m.id, m.to]));
-      await this.confirm(`${moves.length} élément(s) à restaurer`, args.elementIds, (el, id) =>
-        !el ? 'introuvable' : el.location?.parentId === want.get(id)!.parentId && el.location?.section === want.get(id)!.section ? undefined : 'toujours à la corbeille',
+      await this.confirm(`${moves.length} element(s) to restore`, args.elementIds, (el, id) =>
+        !el ? 'not found' : el.location?.parentId === want.get(id)!.parentId && el.location?.section === want.get(id)!.section ? undefined : 'still in the trash',
       );
       return { dryRun: false, boardId, actionsSent: 1, restored };
     });
   }
 
   /**
-   * Déplace des cartes d'un board : dans une colonne (fin de colonne), vers un autre board (section « À trier » du
-   * board cible, comme un glisser-déposer sur le board) ou hors d'une colonne vers le canvas. `ELEMENT_MOVE_MULTI`
-   * « DROP » (ws-13, ws-14).
+   * Moves elements of a board: into a column (end of the column), to another board ("Unsorted" section of the
+   * target board, like a drag and drop onto the board) or out of a column onto the canvas. `ELEMENT_MOVE_MULTI`
+   * "DROP" (ws-13, ws-14).
    */
   async moveElements(args: { boardId: string; elementIds: string[]; targetBoardId?: string; columnId?: string; dryRun: boolean }): Promise<{
     dryRun: boolean;
@@ -765,7 +765,7 @@ export class Milanote {
       const source = await this.fetchBoard(boardId, { fresh: true });
       const target = targetId === boardId ? source : await this.fetchBoard(targetId, { fresh: true });
       const cards = args.elementIds.map((id) => {
-        if (id === targetId) throw new MilanoteError(`Refus : ${id} est le board de destination.`);
+        if (id === targetId) throw new MilanoteError(`Refused: ${id} is the destination board.`);
         return this.cardOf(source, boardId, id);
       });
 
@@ -774,17 +774,17 @@ export class Milanote {
       if (args.columnId) {
         const col = target.elements[args.columnId];
         if (!col || col.elementType !== 'COLUMN' || col.location?.parentId !== targetId || col.location?.section === 'TRASH') {
-          throw new MilanoteError(`${args.columnId} n'est pas une colonne du board ${targetId}.`);
+          throw new MilanoteError(`${args.columnId} is not a column of board ${targetId}.`);
         }
         [parentId, section] = [col.id, 'INBOX'];
       } else if (targetId !== boardId) {
         [parentId, section] = [targetId, 'INBOX'];
       } else {
         [parentId, section] = [boardId, 'CANVAS'];
-        if (cards.every((c) => c.location?.parentId === boardId)) throw new MilanoteError('Rien à faire : ces cartes sont déjà sur le canvas. Indiquer column_id ou target_board_id.');
+        if (cards.every((c) => c.location?.parentId === boardId)) throw new MilanoteError('Nothing to do: these elements are already on the canvas. Specify column_id or target_board_id.');
       }
 
-      // Positions : fin de liste (colonne, « À trier ») ou sous la carte la plus basse (canvas).
+      // Positions: end of the list (column, "Unsorted") or below the lowest element (canvas).
       const siblings = Object.values(target.elements).filter((e) => e.location?.parentId === parentId && e.location?.section === section && !args.elementIds.includes(e.id));
       const maxScore = Math.max(-65536, ...siblings.map((e) => e.location?.position?.score ?? 0));
       let canvas = nextCanvasPosition(target, targetId);
@@ -805,14 +805,14 @@ export class Milanote {
       await this.socket.withConnection(ctx.userId, (emit) => emit(action));
       this.boardCache.delete(boardId);
       this.boardCache.delete(targetId);
-      await this.confirm(`${moves.length} carte(s) à déplacer`, args.elementIds, (el) =>
-        !el ? 'introuvable' : el.location?.parentId === parentId && el.location?.section === section ? undefined : 'pas à la destination',
+      await this.confirm(`${moves.length} element(s) to move`, args.elementIds, (el) =>
+        !el ? 'not found' : el.location?.parentId === parentId && el.location?.section === section ? undefined : 'not at the destination',
       );
       return { dryRun: false, boardId, targetBoardId: targetId, actionsSent: 1, moved };
     });
   }
 
-  /** Colonne sur le canvas : ELEMENT_CREATE (titre null, ws-12) puis ELEMENT_UPDATE du titre (ws-15). */
+  /** Column on the canvas: ELEMENT_CREATE (null title, ws-12) then ELEMENT_UPDATE of the title (ws-15). */
   async createColumn(args: { boardId: string; title?: string; dryRun: boolean }): Promise<WriteResult> {
     const boardId = this.boardIdOf(args.boardId);
     return this.write(args.dryRun, async () => {
@@ -829,15 +829,15 @@ export class Milanote {
       });
       this.boardCache.delete(boardId);
       const element = await this.confirmOne(id, (el) =>
-        el.elementType !== 'COLUMN' ? `type ${el.elementType}` : args.title && str(el.content.title) !== args.title ? 'titre différent' : undefined,
+        el.elementType !== 'COLUMN' ? `type ${el.elementType}` : args.title && str(el.content.title) !== args.title ? 'different title' : undefined,
       );
       return { dryRun: false, elementId: id, boardId, actionsSent: actions.length, element };
     });
   }
 
-  // ---------------------------------------------------------------- aides
+  // ---------------------------------------------------------------- helpers
 
-  /** Le board et ses colonnes : les conteneurs directs des cartes du board. */
+  /** The board and its columns: the direct containers of the board's elements. */
   private containersOf(resp: ElementsResponse, boardId: string): Set<string> {
     return new Set([
       boardId,
@@ -847,20 +847,20 @@ export class Milanote {
     ]);
   }
 
-  /** Carte (hors corbeille) posée sur le board ou dans une de ses colonnes ; erreur explicite sinon. */
+  /** Element (not in the trash) placed on the board or in one of its columns; explicit error otherwise. */
   private cardOf(resp: ElementsResponse, boardId: string, id: string): Element {
-    if (!isElementId(id)) throw new MilanoteError(`Identifiant invalide : ${id}`);
-    if (id === boardId) throw new MilanoteError(`Refus : ${id} est le board lui-même.`);
+    if (!isElementId(id)) throw new MilanoteError(`Invalid id: ${id}`);
+    if (id === boardId) throw new MilanoteError(`Refused: ${id} is the board itself.`);
     const el = resp.elements[id];
     const parent = el?.location?.parentId;
     if (!el || !parent || !this.containersOf(resp, boardId).has(parent)) {
-      throw new MilanoteError(`${id} n'est pas une carte du board ${boardId} (ou est déjà à la corbeille).`);
+      throw new MilanoteError(`${id} is not an element of board ${boardId} (or is already in the trash).`);
     }
-    if (el.location?.section === 'TRASH') throw new MilanoteError(`${id} est déjà à la corbeille.`);
+    if (el.location?.section === 'TRASH') throw new MilanoteError(`${id} is already in the trash.`);
     return el;
   }
 
-  /** Aperçu du lien par Milanote ; en cas d'échec, carte lien minimale (url + titre). */
+  /** Milanote's link preview; on failure, a minimal link card (url + title). */
   private async unfurl(url: string, elementId: string, title?: string): Promise<Record<string, unknown>> {
     try {
       const raw = await this.rest.post<unknown>('/media-service/api/link', {
@@ -885,14 +885,14 @@ export class Milanote {
   }
 }
 
-/** Nom de fichier sûr pour S3 et l'affichage : ASCII, extension cohérente avec le contenu. */
+/** Safe file name for S3 and display: ASCII, extension consistent with the content. */
 function sanitizeFilename(name: string, ext: string): string {
   const base =
     name.replace(/\.[^.]*$/, '').normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'image';
   return `${base}.${ext}`;
 }
 
-/** `fr-fr` (variable d'environnement) → `fr-FR` (forme envoyée par le client web à la recherche). */
+/** `fr-fr` (environment variable) → `fr-FR` (form sent by the web client to search). */
 function toBcp47(locale: string): string {
   const [lang, region] = locale.split(/[-_]/);
   return region ? `${lang!.toLowerCase()}-${region.toUpperCase()}` : locale;

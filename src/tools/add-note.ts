@@ -7,17 +7,17 @@ export function registerAddNote(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'add_note',
     {
-      title: 'Ajouter une note',
+      title: 'Add a note',
       description:
-        "Ajoute une carte note sur le canvas d'un board Milanote. Le titre devient le premier paragraphe. Le texte est lu " +
-        'en Markdown ligne à ligne : `# titre`, `- puce`, `1. numéro`, `> citation`, **gras**, *italique*, `code`, ' +
-        '[texte](url) ; une ligne = un bloc. Écriture réelle seulement si MILANOTE_ENABLE_WRITE=1 ; dry_run=true renvoie ' +
-        'l’action sans rien envoyer. Pas de nouvelle tentative automatique. Pour modifier une note existante : edit_note.',
+        'Adds a note card to the canvas of a Milanote board. The title becomes the first paragraph. The text is read ' +
+        'as Markdown line by line: `# heading`, `- bullet`, `1. number`, `> quote`, **bold**, *italic*, `code`, ' +
+        '[text](url); one line = one block. Real write only if MILANOTE_ENABLE_WRITE=1; dry_run=true returns ' +
+        'the action without sending anything. No automatic retry. To change an existing note: edit_note.',
       inputSchema: {
-        board_id: z.string().describe('Id du board cible (14 caractères) ou son URL app.milanote.com'),
-        title: z.string().max(500).optional().describe('Titre de la note (premier paragraphe)'),
-        body: z.string().max(20_000).describe('Texte de la note en Markdown ; une ligne = un bloc'),
-        dry_run: z.boolean().default(false).describe("true : construit l'action sans l'envoyer"),
+        board_id: z.string().describe('Target board id (14 characters) or its app.milanote.com URL'),
+        title: z.string().max(500).optional().describe('Note title (first paragraph)'),
+        body: z.string().max(20_000).describe('Note text in Markdown; one line = one block'),
+        dry_run: z.boolean().default(false).describe('true: builds the action without sending it'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -25,7 +25,7 @@ export function registerAddNote(server: McpServer, mn: Milanote): void {
       run(async () => {
         const res = await mn.addNote({ boardId: board_id, title, body, dryRun: dry_run });
         return ok(
-          res.dryRun ? `dry_run : note ${res.elementId} non envoyée.` : `Note ${res.elementId} créée et confirmée sur ${res.boardId}.`,
+          res.dryRun ? `dry_run: note ${res.elementId} not sent.` : `Note ${res.elementId} created and confirmed on ${res.boardId}.`,
           res,
         );
       }),

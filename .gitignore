@@ -2,6 +2,6 @@ captures/
 node_modules/
 dist/
 .env
-# Briefs et notes de travail internes, hors depot public
+# Internal briefs and working notes, kept out of the public repository
 milanote-mcp-brief.json
 milanote-rea-session.json

@@ -7,16 +7,16 @@ export function registerAddLink(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'add_link',
     {
-      title: 'Ajouter une carte lien',
+      title: 'Add a link card',
       description:
-        "Ajoute une carte lien sur le canvas d'un board Milanote. Milanote récupère l'aperçu " +
-        "(titre, description) ; `title` le remplace. Écriture réelle seulement si MILANOTE_ENABLE_WRITE=1 ; " +
-        "dry_run=true renvoie les actions sans rien envoyer. Pas de nouvelle tentative automatique.",
+        'Adds a link card to the canvas of a Milanote board. Milanote fetches the preview ' +
+        '(title, description); `title` overrides it. Real write only if MILANOTE_ENABLE_WRITE=1; ' +
+        'dry_run=true returns the actions without sending anything. No automatic retry.',
       inputSchema: {
-        board_id: z.string().describe('Id du board cible (14 caractères) ou son URL app.milanote.com'),
-        url: z.url().describe('URL du lien'),
-        title: z.string().max(500).optional().describe("Titre affiché, à la place de celui de l'aperçu"),
-        dry_run: z.boolean().default(false).describe("true : construit les actions sans les envoyer"),
+        board_id: z.string().describe('Target board id (14 characters) or its app.milanote.com URL'),
+        url: z.url().describe('Link URL'),
+        title: z.string().max(500).optional().describe('Displayed title, instead of the preview title'),
+        dry_run: z.boolean().default(false).describe('true: builds the actions without sending them'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -24,7 +24,7 @@ export function registerAddLink(server: McpServer, mn: Milanote): void {
       run(async () => {
         const res = await mn.addLink({ boardId: board_id, url, title, dryRun: dry_run });
         return ok(
-          res.dryRun ? `dry_run : lien ${res.elementId} non envoyé.` : `Lien ${res.elementId} créé et confirmé sur ${res.boardId}.`,
+          res.dryRun ? `dry_run: link ${res.elementId} not sent.` : `Link ${res.elementId} created and confirmed on ${res.boardId}.`,
           res,
         );
       }),

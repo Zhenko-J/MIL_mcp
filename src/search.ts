@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-// `GET /api/boards/search?query=&offset=0&sort=viewed&locale=fr-FR` (capturé le 2026-10-09, fixture rest-boards-search.json).
-// La recherche renvoie des boards ; `innerHits` liste les éléments du board qui contiennent le texte, extraits balisés [hit]…[/hit].
+// `GET /api/boards/search?query=&offset=0&sort=viewed&locale=fr-FR` (captured on 2026-10-09, fixture rest-boards-search.json).
+// The search returns boards; `innerHits` lists the board elements that contain the text, excerpts tagged [hit]…[/hit].
 
 export const SearchResponseSchema = z
   .object({
@@ -31,11 +31,11 @@ export const SearchResponseSchema = z
 export interface SearchHit {
   boardId: string;
   title: string;
-  /** Chemin des boards parents, de l'accueil vers le board. */
+  /** Path of parent boards, from home to the board. */
   path: string[];
   score: number | undefined;
   modifiedTime: number | undefined;
-  /** Éléments du board qui contiennent le texte : extraits avec le terme entre « » (balises [hit] retirées). */
+  /** Board elements that contain the text: excerpts with the term between « » ([hit] tags removed). */
   matches: { elementId: string; type: string | undefined; excerpts: string[] }[];
 }
 
