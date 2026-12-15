@@ -2,16 +2,16 @@ import { childrenIndex, isTaskDone, tableRows } from '../board.js';
 import type { Element, ElementsResponse } from '../schema/element.js';
 import { docToMarkdown, docToText } from '../text/prosemirror.js';
 
-// Rendu Markdown d'un board à partir des réponses REST (fonction pure, testée sur test/fixtures).
-// Le rendu est fait côté client : l'export serveur `POST /api/export/{id}` a des formats non vérifiés
-// (docs/endpoints.md §7, n°8).
+// Markdown rendering of a board from the REST responses (pure function, tested on test/fixtures).
+// Rendering is done client-side: the server export `POST /api/export/{id}` has unverified formats
+// (docs/endpoints.md §7, no. 8).
 
 export interface ExportOptions {
-  /** Boards déjà chargés, par id : un sous-board présent ici est rendu en entier, sinon il est seulement cité. */
+  /** Boards already loaded, by id: a sub-board present here is rendered in full, otherwise it is only mentioned. */
   boards: Map<string, ElementsResponse>;
-  /** Profondeur de récursion restante. */
+  /** Remaining recursion depth. */
   depth: number;
-  /** Préfixe de titre (`#` du board racine, `##` des sous-boards…). */
+  /** Heading prefix (`#` for the root board, `##` for sub-boards…). */
   level?: number;
 }
 
@@ -22,7 +22,7 @@ const IGNORED = new Set(['COMMENT_THREAD', 'LINE', 'ANNOTATION', 'SKELETON', 'UN
 export function boardToMarkdown(boardId: string, opts: ExportOptions): string {
   const resp = opts.boards.get(boardId);
   const level = opts.level ?? 1;
-  if (!resp) return `${'#'.repeat(level)} (board ${boardId} non chargé)\n`;
+  if (!resp) return `${'#'.repeat(level)} (board ${boardId} not loaded)\n`;
   const board = resp.elements[boardId];
   const title = str(board?.content.title) ?? boardId;
   const idx = childrenIndex(resp);
@@ -32,7 +32,7 @@ export function boardToMarkdown(boardId: string, opts: ExportOptions): string {
 
   out.push(...renderList(section('CANVAS'), idx, opts, level));
   const inbox = section('INBOX');
-  if (inbox.length) out.push(`${'#'.repeat(level + 1)} À trier`, '', ...renderList(inbox, idx, opts, level + 1));
+  if (inbox.length) out.push(`${'#'.repeat(level + 1)} Unsorted`, '', ...renderList(inbox, idx, opts, level + 1));
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 

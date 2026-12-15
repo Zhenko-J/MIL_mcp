@@ -5,12 +5,12 @@ export class MilanoteError extends Error {
   }
 }
 
-/** Session expirée ou cookie invalide : l'utilisateur doit renouveler la session. */
+/** Expired session or invalid cookie: the user must renew the session. */
 export class MilanoteAuthError extends MilanoteError {
   constructor(status: number) {
     super(
-      `Session Milanote refusée (HTTP ${status}). Renouveler la session : « npm run session » dans le dossier du serveur ` +
-        '(inutile de redémarrer Claude), ou recopier le cookie « __Secure-milanote.session_token » dans MILANOTE_SESSION_TOKEN (voir README).',
+      `Milanote session refused (HTTP ${status}). Renew the session: "npm run session" in the server folder ` +
+        '(no need to restart Claude), or copy the "__Secure-milanote.session_token" cookie into MILANOTE_SESSION_TOKEN (see README).',
       status,
     );
     this.name = 'MilanoteAuthError';
@@ -25,17 +25,17 @@ export class MilanoteConfigError extends MilanoteError {
 }
 
 /**
- * Écriture envoyée mais non confirmée à la relecture : l'acquittement socket ne prouve rien.
- * `subject` = élément ou groupe concerné ; `detail` = ce qui manque (absent, contenu différent…).
+ * Write sent but not confirmed on read-back: the socket acknowledgement proves nothing.
+ * `subject` = element or group concerned; `detail` = what is missing (absent, different content…).
  */
 export class MilanoteUnconfirmedWriteError extends MilanoteError {
   constructor(
     readonly subject: string,
-    detail = 'introuvable à la relecture',
+    detail = 'not found on read-back',
   ) {
     super(
-      `Écriture non confirmée : ${subject} ${detail}. ` +
-        'Aucune nouvelle tentative automatique : vérifier dans Milanote (get_board) avant de relancer, pour ne pas créer de doublon.',
+      `Write not confirmed: ${subject} ${detail}. ` +
+        'No automatic retry: check in Milanote (get_board) before running again, to avoid creating a duplicate.',
     );
     this.name = 'MilanoteUnconfirmedWriteError';
   }
@@ -43,7 +43,7 @@ export class MilanoteUnconfirmedWriteError extends MilanoteError {
 
 export class MilanoteWriteDisabledError extends MilanoteError {
   constructor() {
-    super('Écritures désactivées. Définir MILANOTE_ENABLE_WRITE=1 pour les autoriser, ou utiliser dry_run.');
+    super('Writes disabled. Set MILANOTE_ENABLE_WRITE=1 to allow them, or use dry_run.');
     this.name = 'MilanoteWriteDisabledError';
   }
 }

@@ -7,13 +7,13 @@ import { fixture, ROOT_ID, TEST_BOARD_ID } from './helpers.js';
 const home = ElementsResponseSchema.parse(fixture('rest-boards-home.json'));
 const testBoard = ElementsResponseSchema.parse(fixture('rest-board-mcp-test.json'));
 
-test('les réponses REST capturées passent les schémas', () => {
+test('captured REST responses pass the schemas', () => {
   for (const f of ['rest-boards-home.json', 'rest-board-mcp-test.json', 'rest-elements-batch.json']) {
     assert.doesNotThrow(() => ElementsResponseSchema.parse(fixture(f)), f);
   }
 });
 
-test('positions en texte : converties ou ignorées, le board reste lisible (cas vu sur un board réel)', () => {
+test('text positions: converted or ignored, the board stays readable (case seen on a real board)', () => {
   const resp = ElementsResponseSchema.parse({
     elements: {
       [TEST_BOARD_ID]: { id: TEST_BOARD_ID, elementType: 'BOARD', content: { title: 'MCP-TEST' } },
@@ -39,7 +39,7 @@ test('positions en texte : converties ou ignorées, le board reste lisible (cas 
   assert.doesNotThrow(() => nextCanvasPosition(resp, TEST_BOARD_ID));
 });
 
-test('get_board : notes, liens et images du board de test', () => {
+test('get_board: notes, links and images of the test board', () => {
   const { board, elements } = boardContent(testBoard, TEST_BOARD_ID);
   assert.equal(board?.type, 'BOARD');
   assert.deepEqual(
@@ -53,18 +53,18 @@ test('get_board : notes, liens et images du board de test', () => {
   assert.match(image?.imageUrl ?? '', /^https:\/\/app\.milanote\.com\/media\/.+\.png$/);
 });
 
-test('list_boards : boards et alias rangés dans les colonnes de l’accueil', () => {
+test('list_boards: boards and aliases stored in the columns of the home board', () => {
   const boards = listBoards(home, ROOT_ID);
   assert.ok(boards.length > 0);
-  assert.ok(boards.every((b) => b.column !== undefined), 'tous les boards de la fixture sont dans des colonnes');
+  assert.ok(boards.every((b) => b.column !== undefined), 'all boards of the fixture are in columns');
   const alias = boards.find((b) => b.isAlias);
-  assert.ok(alias, 'au moins un alias');
-  assert.equal(listBoards(home, ROOT_ID).some((b) => b.id === ROOT_ID), false, 'le board lui-même est exclu');
+  assert.ok(alias, 'at least one alias');
+  assert.equal(listBoards(home, ROOT_ID).some((b) => b.id === ROOT_ID), false, 'the board itself is excluded');
 });
 
-test('nextCanvasPosition place la carte sous les cartes existantes', () => {
+test('nextCanvasPosition places the element below the existing elements', () => {
   const pos = nextCanvasPosition(testBoard, TEST_BOARD_ID);
   assert.equal(pos.x, 25);
-  assert.equal(pos.y, 40 + 27 + 3); // note la plus basse à y=40, hauteur estimée 27, marge 3 (l'image en INBOX ne compte pas)
+  assert.equal(pos.y, 40 + 27 + 3); // lowest note at y=40, estimated height 27, margin 3 (the INBOX image does not count)
   assert.equal(pos.score, 131072 + 65536);
 });

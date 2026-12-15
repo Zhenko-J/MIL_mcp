@@ -3,7 +3,7 @@ import { MilanoteAuthError, MilanoteError } from './errors.js';
 
 type Params = Record<string, string | number | boolean | undefined>;
 
-/** Ce dont la façade a besoin côté REST (remplaçable par un faux client dans les tests). */
+/** What the facade needs on the REST side (replaceable by a fake client in tests). */
 export interface RestLike {
   get<T>(path: string, params?: Params): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -11,9 +11,9 @@ export interface RestLike {
 }
 
 /**
- * Client REST de l'API interne. Aucun retry : une requête qui échoue remonte telle quelle.
- * La session est demandée à chaque requête (AuthSource) : un `npm run session` est pris en compte sans redémarrage.
- * Le jeton ne figure jamais dans les messages d'erreur.
+ * REST client for the internal API. No retry: a failing request is passed up as is.
+ * The session is requested on every request (AuthSource): an `npm run session` is picked up without restart.
+ * The token never appears in error messages.
  */
 export class RestClient implements RestLike {
   constructor(
@@ -40,7 +40,7 @@ export class RestClient implements RestLike {
       redirect: 'manual',
       signal: AbortSignal.timeout(this.settings.requestTimeoutMs),
     });
-    // 401/403, ou redirection vers /login : session refusée. On oublie la session en cache pour relire le fichier.
+    // 401/403, or redirect to /login: session refused. Forget the cached session so the file is read again.
     if (res.status === 401 || res.status === 403 || (res.status >= 300 && res.status < 400)) {
       this.auth.invalidate();
       throw new MilanoteAuthError(res.status);
@@ -52,7 +52,7 @@ export class RestClient implements RestLike {
     try {
       return JSON.parse(text) as T;
     } catch {
-      throw new MilanoteError(`Milanote ${method} ${path} : réponse non JSON (${text.length} octets)`, res.status);
+      throw new MilanoteError(`Milanote ${method} ${path}: non-JSON response (${text.length} bytes)`, res.status);
     }
   }
 
@@ -65,8 +65,8 @@ export class RestClient implements RestLike {
   }
 
   /**
-   * Envoi d'un fichier vers une URL signée (S3). Hors API Milanote : aucun en-tête d'authentification,
-   * la signature est dans l'URL, qui n'apparaît jamais dans les erreurs.
+   * Upload of a file to a signed URL (S3). Outside the Milanote API: no authentication header,
+   * the signature is in the URL, which never appears in errors.
    */
   async putSigned(url: string, body: Uint8Array, contentType: string): Promise<void> {
     const blob = new Blob([body as BlobPart], { type: contentType });
@@ -79,7 +79,7 @@ export class RestClient implements RestLike {
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       const code = /<Code>([^<]+)<\/Code>/.exec(text)?.[1] ?? '';
-      throw new MilanoteError(`Envoi S3 refusé : HTTP ${res.status} ${code}`.trim(), res.status);
+      throw new MilanoteError(`S3 upload refused: HTTP ${res.status} ${code}`.trim(), res.status);
     }
   }
 }

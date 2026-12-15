@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { IdSource, isElementId, makeElementId, parseElementId } from '../src/client/ids.js';
 
-// Ids de même forme que ceux du client web (horodatage et tick d'ids capturés, identifiant de client remplacé).
-test('décode un id : horodatage, identifiant de client, tick', () => {
+// Ids shaped like those of the web client (timestamp and tick from captured ids, client identifier replaced).
+test('decodes an id: timestamp, client identifier, tick', () => {
   const p = parseElementId('1XeP40TeStCld8');
   assert.equal(p.createdAt.toISOString(), '2026-10-08T14:25:40.000Z');
   assert.equal(p.clientId, 'TeStCl');
   assert.equal(p.tick, 814);
 });
 
-test('reproduit l’algorithme du client web (base62 des secondes + client + tick sur 2 caractères)', () => {
+test('reproduces the web client algorithm (base62 of seconds + client + 2-character tick)', () => {
   assert.equal(makeElementId('TeStCl', 814, Date.parse('2026-10-08T14:25:40.500Z')), '1XeP40TeStCld8');
   assert.equal(makeElementId('TeStC2', 11, Date.parse('2026-10-08T14:29:05Z')), '1XeP7jTeStC20b');
 });
 
-test('IdSource produit des ids valides et distincts', () => {
+test('IdSource produces valid and distinct ids', () => {
   const src = new IdSource();
   const a = src.nextElementId();
   const b = src.nextElementId();
@@ -24,8 +24,8 @@ test('IdSource produit des ids valides et distincts', () => {
   assert.equal(a.slice(6, 12), src.clientId);
 });
 
-test('isElementId rejette les formats invalides', () => {
+test('isElementId rejects invalid formats', () => {
   assert.equal(isElementId('abc'), false);
-  assert.equal(isElementId('000000TeStCld8'), false); // horodatage antérieur à 2016
+  assert.equal(isElementId('000000TeStCld8'), false); // timestamp earlier than 2016
   assert.equal(isElementId('1XeP40TeStCld8'), true);
 });

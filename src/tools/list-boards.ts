@@ -7,17 +7,17 @@ export function registerListBoards(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'list_boards',
     {
-      title: 'Lister les boards Milanote',
+      title: 'List Milanote boards',
       description:
-        "Liste les boards (et alias de boards) contenus dans un board Milanote, y compris ceux rangés dans des colonnes. " +
-        "Sans board_id, part du board d'accueil. Renvoie id, titre, board cible (pour un alias) et colonne.",
-      inputSchema: { board_id: z.string().optional().describe("Id ou URL du board parent ; par défaut le board d'accueil") },
+        'Lists the boards (and board aliases) contained in a Milanote board, including those stored in columns. ' +
+        'Without board_id, starts from the home board. Returns id, title, target board (for an alias) and column.',
+      inputSchema: { board_id: z.string().optional().describe('Parent board id or URL; defaults to the home board') },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     ({ board_id }) =>
       run(async () => {
         const res = await mn.listBoards(board_id);
-        return ok(`${res.boards.length} board(s) dans ${res.boardId}.`, res);
+        return ok(`${res.boards.length} board(s) in ${res.boardId}.`, res);
       }),
   );
 }

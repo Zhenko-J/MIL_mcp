@@ -1,68 +1,67 @@
 # milanote-mcp
 
-Serveur [MCP](https://modelcontextprotocol.io) local (stdio) qui permet à un assistant comme Claude de **lire** et
-d'**écrire** dans [Milanote](https://milanote.com) : lister et lire des boards, les exporter en Markdown, chercher,
-ajouter des notes, liens, images, listes de tâches, colonnes et sous-boards, déplacer des cartes, les mettre à la
-corbeille et les restaurer.
+A local (stdio) [MCP](https://modelcontextprotocol.io) server that lets an assistant such as Claude **read** and
+**write** [Milanote](https://milanote.com): list and read boards, export them to Markdown, search, add notes, links,
+images, task lists, columns and sub-boards, move cards, move them to the trash and restore them.
 
 > [!WARNING]
-> **Projet non officiel, sans lien avec Milanote.** Milanote ne publie pas d'API : ce serveur parle à l'API interne
-> du client web, observée dans un navigateur ([docs/endpoints.md](docs/endpoints.md)). Elle peut changer à tout moment
-> et casser le serveur. Les conditions d'utilisation de Milanote n'ont pas été vérifiées pour cet usage : à utiliser
-> sur **son propre compte**, à ses risques, de façon modérée (aucun appel en masse, aucune automatisation de la
-> connexion). « Milanote » est une marque de son propriétaire.
+> **Unofficial project, not affiliated with Milanote.** Milanote does not publish an API: this server talks to the
+> internal API of the web client, as observed in a browser ([docs/endpoints.md](docs/endpoints.md)). It can change at
+> any time and break the server. Milanote's terms of use have not been checked for this use: use it on **your own
+> account**, at your own risk, and in moderation (no bulk calls, no automated sign-in). "Milanote" is a trademark of
+> its owner.
 
-## Sommaire
+## Contents
 
-- [Outils](#outils)
-- [Prérequis](#prérequis)
+- [Tools](#tools)
+- [Requirements](#requirements)
 - [Installation](#installation)
-- [Ouvrir la session Milanote](#ouvrir-la-session-milanote)
-- [Brancher le serveur](#brancher-le-serveur)
-- [Exemples d'utilisation](#exemples-dutilisation)
-- [Garde-fous](#garde-fous)
-- [Variables d'environnement](#variables-denvironnement)
+- [Opening the Milanote session](#opening-the-milanote-session)
+- [Connecting the server](#connecting-the-server)
+- [Usage examples](#usage-examples)
+- [Safeguards](#safeguards)
+- [Environment variables](#environment-variables)
 - [Tests](#tests)
-- [Limites connues](#limites-connues)
-- [Licence](#licence)
+- [Known limitations](#known-limitations)
+- [License](#license)
 
-## Outils
+## Tools
 
-| Outil | Rôle | Écriture |
+| Tool | Purpose | Writes |
 |---|---|---|
-| `session_status` | État de la session (source, jours restants, écritures, rafraîchissement) ; `check` la vérifie auprès de Milanote. Jamais le jeton | non |
-| `list_boards` | Boards et alias contenus dans un board (accueil par défaut), y compris dans les colonnes | non |
-| `get_board` | Contenu structuré d'un board : notes, liens, images, fichiers, listes de tâches (état coché), tableaux, sous-boards, colonnes, section et position | non |
-| `export_board_markdown` | Markdown d'un board ; `depth` inclut les sous-boards, `output_path` écrit un fichier `.md` (jamais d'écrasement sans `overwrite`) | non (Milanote) |
-| `search_boards` | Recherche plein texte dans tous les boards (la loupe du client web) | non |
-| `add_note` | Carte note en Markdown ligne à ligne | oui |
-| `edit_note` | Complète (`append`, défaut) ou remplace (`replace`) le texte d'une note | oui |
-| `add_link` | Carte lien (aperçu récupéré par Milanote ; `title` le remplace) | oui |
-| `add_image` | Téléverse une image locale (PNG, JPEG, GIF, WebP, 25 Mo max) avec légende et largeur facultatives | oui |
-| `add_task` | Liste de tâches : titre facultatif + une tâche par entrée | oui |
-| `set_tasks_done` | Coche ou décoche des tâches | oui |
-| `create_board` | Sous-board avec titre et couleur facultative | oui |
-| `create_column` | Colonne sur le canvas, titre facultatif | oui |
-| `move_elements` | Range des cartes dans une colonne, les envoie dans « À trier » d'un autre board, ou les ressort d'une colonne | oui |
-| `trash_elements` | Met des cartes à la corbeille de leur board (restaurable, comme la touche Suppr) | oui |
-| `list_trash` | Cartes de la corbeille d'un board (date, emplacement de restauration) | non |
-| `restore_elements` | Remet des cartes de la corbeille à leur emplacement d'origine | oui |
+| `session_status` | Session state (source, days left, writes, refresh); `check` verifies it with Milanote. Never the token | no |
+| `list_boards` | Boards and aliases contained in a board (home by default), including inside columns | no |
+| `get_board` | Structured content of a board: notes, links, images, files, task lists (checked state), tables, sub-boards, columns, section and position | no |
+| `export_board_markdown` | Markdown of a board; `depth` includes sub-boards, `output_path` writes a `.md` file (never overwrites without `overwrite`) | no (Milanote) |
+| `search_boards` | Full-text search across all boards (the web client's magnifier) | no |
+| `add_note` | Note card from line-by-line Markdown | yes |
+| `edit_note` | Appends to (`append`, default) or replaces (`replace`) the text of a note | yes |
+| `add_link` | Link card (preview fetched by Milanote; `title` replaces it) | yes |
+| `add_image` | Uploads a local image (PNG, JPEG, GIF, WebP, 25 MB max) with optional caption and width | yes |
+| `add_task` | Task list: optional title + one task per entry | yes |
+| `set_tasks_done` | Checks or unchecks tasks | yes |
+| `create_board` | Sub-board with a title and optional color | yes |
+| `create_column` | Column on the canvas, optional title | yes |
+| `move_elements` | Puts cards into a column, sends them to another board's "Unsorted" panel, or takes them out of a column | yes |
+| `trash_elements` | Moves cards to their board's trash (restorable, like the Delete key) | yes |
+| `list_trash` | Cards in a board's trash (date, restore location) | no |
+| `restore_elements` | Puts cards from the trash back where they were | yes |
 
-Tous les outils acceptent un id de board (14 caractères) **ou l'URL** `https://app.milanote.com/<id>/…` copiée du
-navigateur. Aucun outil ne supprime définitivement : la suppression passe toujours par la corbeille du board.
+Every tool accepts a board id (14 characters) **or the URL** `https://app.milanote.com/<id>/…` copied from the
+browser. No tool deletes permanently: deletion always goes through the board's trash.
 
-`add_note` et `edit_note` lisent un Markdown ligne à ligne : `# titre`, `- puce`, `1. numéro`, `> citation`, **gras**,
-*italique*, `code`, [texte](url). Une ligne reste un bloc ; le texte brut passe tel quel.
+`add_note` and `edit_note` read line-by-line Markdown: `# heading`, `- bullet`, `1. number`, `> quote`, **bold**,
+*italic*, `code`, [text](url). Each line stays one block; plain text passes through unchanged.
 
-## Prérequis
+## Requirements
 
-- Node.js 22 ou plus récent.
-- Google Chrome ou Microsoft Edge installé (pour ouvrir la session une fois ; aucun navigateur n'est téléchargé).
-- Un compte Milanote.
-- Un client MCP : Claude Code, Claude Desktop ou tout client compatible stdio.
+- Node.js 22 or newer.
+- Google Chrome or Microsoft Edge installed (to open the session once; no browser is downloaded).
+- A Milanote account.
+- An MCP client: Claude Code, Claude Desktop or any stdio-compatible client.
 
-Développé et testé sous Windows 11. Le code n'utilise que des API Node portables ; macOS et Linux devraient fonctionner
-mais n'ont pas été essayés.
+Developed and tested on Windows 11. The code only uses portable Node APIs; macOS and Linux should work but have not
+been tried.
 
 ## Installation
 
@@ -82,123 +81,124 @@ npm install
 npm run build
 ```
 
-Le serveur compilé est `dist/src/server.js`.
+The compiled server is `dist/src/server.js`.
 
-## Ouvrir la session Milanote
+## Opening the Milanote session
 
-Le serveur utilise le cookie de session du client web (`__Secure-milanote.session_token`, valable environ 30 jours).
-Aucun identifiant ni mot de passe n'est stocké, et la connexion n'est jamais automatisée.
+The server uses the web client's session cookie (`__Secure-milanote.session_token`, valid for about 30 days). No
+username or password is stored, and sign-in is never automated.
 
 ```bash
 npm run session
 ```
 
-Le script ouvre Milanote dans Chrome (ou Edge : `MILANOTE_BROWSER=msedge`) avec un **profil dédié**, rangé dans
-`~/.milanote-mcp/profile` (`%USERPROFILE%\.milanote-mcp\profile` sous Windows), hors du dépôt. Tu te connectes toi-même
-dans la fenêtre ; dès que la session est détectée, la fenêtre se ferme et le cookie est écrit dans
-`~/.milanote-mcp/session.json`. Les fois suivantes, le script relit le profil sans ouvrir de fenêtre tant qu'il est
-connecté.
+The script opens Milanote in Chrome (or Edge: `MILANOTE_BROWSER=msedge`) with a **dedicated profile**, stored in
+`~/.milanote-mcp/profile` (`%USERPROFILE%\.milanote-mcp\profile` on Windows), outside the repository. You sign in
+yourself in the window; as soon as the session is detected, the window closes and the cookie is written to
+`~/.milanote-mcp/session.json`. On later runs, the script reads the profile again without opening a window as long as
+it is signed in.
 
-- `npm run session -- --check` : état du fichier, sans rien ouvrir.
-- `npm run session -- --login` : force la fenêtre (changer de compte, session invalide).
-- `npm run session -- --refresh` : sans fenêtre uniquement ; code 2 si le profil n'est plus connecté.
+- `npm run session -- --check`: file state, without opening anything.
+- `npm run session -- --login`: forces the window (switch account, invalid session).
+- `npm run session -- --refresh`: windowless only; exit code 2 if the profile is no longer signed in.
 
-**Pas de redémarrage nécessaire.** Le serveur démarre même sans session et relit le fichier à chaque appel : après un
-`npm run session`, l'appel suivant fonctionne. Sans session, chaque outil renvoie un message qui dit quoi faire.
+**No restart needed.** The server starts even without a session and reads the file again on every call: after an
+`npm run session`, the next call works. Without a session, every tool returns a message that says what to do.
 
-**Rafraîchissement automatique.** Quand la session manque, a expiré ou expire dans moins de 7 jours, le serveur lance
-en arrière-plan `npm run session -- --refresh` (au plus une fois toutes les 10 minutes). Il n'ouvre jamais de fenêtre :
-si le profil n'est plus connecté, il faut relancer `npm run session` soi-même. `MILANOTE_AUTO_REFRESH=0` le désactive.
+**Automatic refresh.** When the session is missing, has expired or expires in less than 7 days, the server runs
+`npm run session -- --refresh` in the background (at most once every 10 minutes). It never opens a window: if the
+profile is no longer signed in, run `npm run session` yourself. `MILANOTE_AUTO_REFRESH=0` turns it off.
 
-**Variante sans navigateur.** Copier la valeur du cookie depuis les outils de développement du navigateur
-(F12 > Application > Cookies > `https://app.milanote.com` > `__Secure-milanote.session_token`) dans la variable
-d'environnement `MILANOTE_SESSION_TOKEN`. Elle prime sur le fichier. Ne jamais la coller dans un chat ni dans un fichier
-versionné.
+**Browser-free alternative.** Copy the cookie value from the browser's developer tools
+(F12 > Application > Cookies > `https://app.milanote.com` > `__Secure-milanote.session_token`) into the
+`MILANOTE_SESSION_TOKEN` environment variable. It takes precedence over the file. Never paste it into a chat or a
+versioned file.
 
 > [!NOTE]
-> **Claude Desktop sous Windows.** L'application est distribuée en paquet MSIX : les processus qu'elle lance (dont un
-> serveur MCP) voient `%LOCALAPPDATA%` à travers une copie privée. C'est pourquoi la session vit dans le dossier
-> utilisateur (`%USERPROFILE%`), qui n'est pas redirigé.
+> **Claude Desktop on Windows.** The application ships as an MSIX package: the processes it starts (including an MCP
+> server) see `%LOCALAPPDATA%` through a private copy. That is why the session lives in the user folder
+> (`%USERPROFILE%`), which is not redirected.
 
-## Brancher le serveur
+## Connecting the server
 
-Remplacer `/chemin/vers/milanote-mcp` par le dossier cloné.
+Replace `/path/to/milanote-mcp` with the cloned folder.
 
-**Claude Code**, lecture seule :
-
-```bash
-claude mcp add milanote --scope user -- node /chemin/vers/milanote-mcp/dist/src/server.js
-```
-
-Avec les écritures (créer, déplacer, mettre à la corbeille) :
+**Claude Code**, read-only:
 
 ```bash
-claude mcp add milanote --scope user --env MILANOTE_ENABLE_WRITE=1 -- node /chemin/vers/milanote-mcp/dist/src/server.js
+claude mcp add milanote --scope user -- node /path/to/milanote-mcp/dist/src/server.js
 ```
 
-**Claude Desktop**, dans `claude_desktop_config.json` (Paramètres > Développeur > Modifier la configuration) :
+With writes (create, move, move to trash):
+
+```bash
+claude mcp add milanote --scope user --env MILANOTE_ENABLE_WRITE=1 -- node /path/to/milanote-mcp/dist/src/server.js
+```
+
+**Claude Desktop**, in `claude_desktop_config.json` (Settings > Developer > Edit Config):
 
 ```json
 {
   "mcpServers": {
     "milanote": {
       "command": "node",
-      "args": ["C:\\chemin\\vers\\milanote-mcp\\dist\\src\\server.js"],
+      "args": ["C:\\path\\to\\milanote-mcp\\dist\\src\\server.js"],
       "env": { "MILANOTE_ENABLE_WRITE": "1" }
     }
   }
 }
 ```
 
-Après un `npm run build`, reconnecter le serveur (`/mcp` dans Claude Code, redémarrage de Claude Desktop) pour charger
-la nouvelle version. Pour vérifier : demander à Claude d'appeler `session_status` avec `check: true`.
+After an `npm run build`, reconnect the server (`/mcp` in Claude Code, restart Claude Desktop) to load the new
+version. To check: ask Claude to call `session_status` with `check: true`.
 
-## Exemples d'utilisation
+## Usage examples
 
-Quelques demandes typiques à l'assistant, une fois le serveur branché :
+A few typical requests to the assistant, once the server is connected:
 
-- « Liste mes boards Milanote » → `list_boards`.
-- « Résume le board https://app.milanote.com/1Xe…/inspiration » → `get_board`.
-- « Exporte ce board et ses sous-boards en Markdown dans `notes/board.md` » → `export_board_markdown` avec `depth` et
+- "List my Milanote boards" → `list_boards`.
+- "Summarize the board https://app.milanote.com/1Xe…/inspiration" → `get_board`.
+- "Export this board and its sub-boards to Markdown in `notes/board.md`" → `export_board_markdown` with `depth` and
   `output_path`.
-- « Où ai-je noté le devis du menuisier ? » → `search_boards`.
-- « Ajoute une note avec le compte rendu de la réunion » → `add_note` (Markdown).
-- « Crée une colonne À valider et range-y les trois liens du haut » → `create_column`, puis `move_elements`.
-- « Coche les deux premières tâches de la liste » → `set_tasks_done`.
-- « J'ai supprimé une carte par erreur, remets-la » → `list_trash`, puis `restore_elements`.
+- "Where did I write down the carpenter's quote?" → `search_boards`.
+- "Add a note with the meeting minutes" → `add_note` (Markdown).
+- "Create a To review column and put the top three links in it" → `create_column`, then `move_elements`.
+- "Check the first two tasks of the list" → `set_tasks_done`.
+- "I deleted a card by mistake, put it back" → `list_trash`, then `restore_elements`.
 
-Chaque outil d'écriture accepte `dry_run: true`, qui renvoie les actions qui seraient envoyées sans rien modifier.
+Every write tool accepts `dry_run: true`, which returns the actions that would be sent without changing anything.
 
-## Garde-fous
+## Safeguards
 
-- **Écritures désactivées par défaut** : il faut `MILANOTE_ENABLE_WRITE=1`. Sans cette variable, seul `dry_run: true`
-  fonctionne pour les outils d'écriture.
-- **Jamais de nouvelle tentative automatique** d'une écriture.
-- **Chaque écriture est relue, contenu compris.** Milanote acquitte même des requêtes sans effet : le serveur relit
-  l'élément jusqu'à 3 fois (1,5 s, 2,5 s, 4 s) et vérifie le texte d'une note, l'URL d'un lien, le fichier d'une image,
-  le titre d'un board, l'état d'une tâche, l'emplacement d'une carte déplacée. Sinon : erreur « non confirmée ».
-- **Une écriture à la fois** : deux appels simultanés passent l'un après l'autre.
-- **Pas de carte orpheline** : si une étape échoue après la création (aperçu, téléversement, titre), la carte déjà
-  créée est mise à la corbeille du board et l'erreur le dit.
-- **Pas de suppression définitive** : uniquement la corbeille du board, restaurable.
-- `MILANOTE_BASE_URL` n'accepte qu'une origine `https://…milanote.com` : le cookie ne part jamais ailleurs.
-- Le jeton n'est jamais journalisé ni renvoyé ; les journaux vont sur stderr. Cache en mémoire uniquement (60 s).
+- **Writes disabled by default**: `MILANOTE_ENABLE_WRITE=1` is required. Without this variable, only `dry_run: true`
+  works for write tools.
+- **Never an automatic retry** of a write.
+- **Every write is read back, content included.** Milanote acknowledges even requests that have no effect: the server
+  reads the element back up to 3 times (1.5 s, 2.5 s, 4 s) and checks the text of a note, the URL of a link, the file
+  of an image, the title of a board, the state of a task, the location of a moved card. Otherwise: "not confirmed"
+  error.
+- **One write at a time**: two simultaneous calls run one after the other.
+- **No orphan card**: if a step fails after creation (preview, upload, title), the card already created is moved to
+  the board's trash and the error says so.
+- **No permanent deletion**: only the board's trash, which is restorable.
+- `MILANOTE_BASE_URL` only accepts an `https://…milanote.com` origin: the cookie is never sent anywhere else.
+- The token is never logged or returned; logs go to stderr. In-memory cache only (60 s).
 
-## Variables d'environnement
+## Environment variables
 
-| Variable | Défaut | Rôle |
+| Variable | Default | Purpose |
 |---|---|---|
-| `MILANOTE_ENABLE_WRITE` | désactivé | `1` pour autoriser les écritures |
-| `MILANOTE_SESSION_TOKEN` | — | Cookie de session ; sinon le serveur lit le fichier de `npm run session` |
-| `MILANOTE_SESSION_FILE` | `~/.milanote-mcp/session.json` | Fichier de session |
-| `MILANOTE_HOME` | `~/.milanote-mcp` | Dossier du profil navigateur et du fichier de session |
-| `MILANOTE_BROWSER` | `chrome` | Navigateur de `npm run session` (`chrome` ou `msedge`) |
-| `MILANOTE_AUTO_REFRESH` | activé | `0` pour ne jamais lancer le rafraîchissement en arrière-plan |
-| `MILANOTE_CACHE_TTL_MS` | `60000` | Durée du cache mémoire des boards |
-| `MILANOTE_TIMEOUT_MS` | `15000` | Délai des requêtes REST |
-| `MILANOTE_LOCALE` | `fr-fr` | Langue de l'aperçu des liens |
-| `MILANOTE_BASE_URL` | `https://app.milanote.com` | Origine de l'API (seule une origine `https://…milanote.com` est acceptée) |
-| `MILANOTE_TOKEN` | — | Ancien jeton JWT (`mn-token`), pour un compte qui n'aurait pas migré vers la session actuelle |
+| `MILANOTE_ENABLE_WRITE` | disabled | `1` to allow writes |
+| `MILANOTE_SESSION_TOKEN` | — | Session cookie; otherwise the server reads the file written by `npm run session` |
+| `MILANOTE_SESSION_FILE` | `~/.milanote-mcp/session.json` | Session file |
+| `MILANOTE_HOME` | `~/.milanote-mcp` | Folder for the browser profile and the session file |
+| `MILANOTE_BROWSER` | `chrome` | Browser used by `npm run session` (`chrome` or `msedge`) |
+| `MILANOTE_AUTO_REFRESH` | enabled | `0` to never run the background refresh |
+| `MILANOTE_CACHE_TTL_MS` | `60000` | Lifetime of the in-memory board cache |
+| `MILANOTE_TIMEOUT_MS` | `15000` | Timeout of REST requests |
+| `MILANOTE_LOCALE` | `fr-fr` | Language of link previews |
+| `MILANOTE_BASE_URL` | `https://app.milanote.com` | API origin (only an `https://…milanote.com` origin is accepted) |
+| `MILANOTE_TOKEN` | — | Legacy JWT token (`mn-token`), for an account that has not migrated to the current session |
 
 ## Tests
 
@@ -206,33 +206,32 @@ Chaque outil d'écriture accepte `dry_run: true`, qui renvoie les actions qui se
 npm test
 ```
 
-58 tests hors réseau : fixtures anonymisées de `test/fixtures/` (trames et réponses observées, identifiants et textes
-remplacés), et un faux Milanote en mémoire (`test/fakes.ts`) qui teste la façade : relectures, écriture sans effet,
-file d'écriture, carte orpheline, export partiel, corbeille, déplacements, session paresseuse.
+58 offline tests: anonymized fixtures in `test/fixtures/` (observed frames and responses, with identifiers and texts
+replaced), and an in-memory fake Milanote (`test/fakes.ts`) that tests the facade: read-backs, write with no effect,
+write queue, orphan card, partial export, trash, moves, lazy session.
 
-Test de bout en bout contre la vraie API, **sur un board de test vide créé pour l'occasion** (jamais sur un board
-réel) :
+End-to-end test against the real API, **on an empty test board created for the purpose** (never on a real board):
 
 ```bash
-node scripts/smoke.mjs <id_du_board_de_test>
+node scripts/smoke.mjs <test_board_id>
 ```
 
-Avec `--write` (et donc des écritures réelles), le script crée sur ce board une note, un lien, une image, une liste de
-tâches, un sous-board et une colonne, les déplace, met une carte à la corbeille puis la restaure, et met enfin tout ce
-qu'il a créé à la corbeille du board de test.
+With `--write` (and therefore real writes), the script creates on this board a note, a link, an image, a task list,
+a sub-board and a column, moves them, moves a card to the trash then restores it, and finally moves everything it
+created to the test board's trash.
 
-## Limites connues
+## Known limitations
 
-- Un onglet Milanote déjà ouvert n'affiche les cartes créées par le serveur qu'après rechargement.
-- Placement approximatif des nouvelles cartes : colonne x=25, sous la carte la plus basse (hauteur des notes estimée).
-- Une image plus petite que la carte est agrandie (et floue) : réduire `width` dans ce cas.
-- `list_trash` et `restore_elements` ne lisent que la première page de la corbeille du compte (les éléments les plus
-  récents, une centaine) ; un élément plus ancien se restaure dans le client web.
-- `move_elements` vers un autre board dépose les cartes dans « À trier » sans ouvrir ce panneau.
-- `edit_note` en mode `replace` écrase le texte : lire la note avant.
-- Les tâches, colonnes et déplacements suivent des formes observées sur le client web ; voir les inconnues restantes
-  dans [docs/endpoints.md §7](docs/endpoints.md).
+- A Milanote tab that is already open only shows cards created by the server after a reload.
+- Approximate placement of new cards: column x=25, below the lowest card (note height is estimated).
+- An image smaller than the card is enlarged (and blurry): reduce `width` in that case.
+- `list_trash` and `restore_elements` only read the first page of the account's trash (the most recent elements,
+  about a hundred); an older element is restored from the web client.
+- `move_elements` to another board drops the cards into "Unsorted" without opening that panel.
+- `edit_note` in `replace` mode overwrites the text: read the note first.
+- Tasks, columns and moves follow shapes observed in the web client; see the remaining unknowns in
+  [docs/endpoints.md §7](docs/endpoints.md).
 
-## Licence
+## License
 
-[Apache-2.0](LICENSE). Voir aussi [NOTICE](NOTICE).
+[Apache-2.0](LICENSE). See also [NOTICE](NOTICE).

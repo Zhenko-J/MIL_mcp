@@ -7,15 +7,15 @@ import type { Milanote } from '../milanote.js';
 import { ok, run } from './result.js';
 
 /**
- * Écriture locale du Markdown : extension .md obligatoire, et jamais d'écrasement d'un fichier existant sans
- * `overwrite: true` (l'outil lit Milanote ; il ne doit pas pouvoir remplacer n'importe quel fichier du poste).
+ * Local Markdown write: the .md extension is mandatory, and an existing file is never overwritten without
+ * `overwrite: true` (the tool reads Milanote; it must not be able to replace any file on the machine).
  */
 export async function writeMarkdownFile(outputPath: string, markdown: string, overwrite: boolean): Promise<string> {
   const target = path.resolve(outputPath);
-  if (path.extname(target).toLowerCase() !== '.md') throw new MilanoteError(`output_path doit finir par .md : ${target}`);
+  if (path.extname(target).toLowerCase() !== '.md') throw new MilanoteError(`output_path must end with .md: ${target}`);
   const exists = await fs.stat(target).catch(() => undefined);
-  if (exists?.isDirectory()) throw new MilanoteError(`output_path est un dossier : ${target}`);
-  if (exists && !overwrite) throw new MilanoteError(`Le fichier existe déjà : ${target} (overwrite: true pour le remplacer).`);
+  if (exists?.isDirectory()) throw new MilanoteError(`output_path is a directory: ${target}`);
+  if (exists && !overwrite) throw new MilanoteError(`The file already exists: ${target} (overwrite: true to replace it).`);
   await fs.mkdir(path.dirname(target), { recursive: true });
   await fs.writeFile(target, markdown, { encoding: 'utf8', flag: overwrite ? 'w' : 'wx' });
   return target;
@@ -25,17 +25,17 @@ export function registerExportBoardMarkdown(server: McpServer, mn: Milanote): vo
   server.registerTool(
     'export_board_markdown',
     {
-      title: 'Exporter un board en Markdown',
+      title: 'Export a board to Markdown',
       description:
-        "Rend le contenu d'un board Milanote en Markdown (notes avec titres/listes/gras, liens, images, fichiers, " +
-        'colonnes, tâches cochées ou non, tableaux, sous-boards). `depth` > 0 inclut les sous-boards (un appel REST par ' +
-        'board, 25 boards max ; un sous-board illisible est cité et listé dans `skipped`). Ne modifie rien dans Milanote ; ' +
-        '`output_path` écrit en plus un fichier .md local (refusé s’il existe déjà, sauf overwrite=true).',
+        'Renders the content of a Milanote board as Markdown (notes with headings/lists/bold, links, images, files, ' +
+        'columns, checked or unchecked tasks, tables, sub-boards). `depth` > 0 includes sub-boards (one REST call per ' +
+        'board, 25 boards max; an unreadable sub-board is mentioned and listed in `skipped`). Changes nothing in Milanote; ' +
+        '`output_path` also writes a local .md file (refused if it already exists, unless overwrite=true).',
       inputSchema: {
-        board_id: z.string().describe('Id du board à exporter ou son URL app.milanote.com'),
-        depth: z.number().int().min(0).max(3).default(0).describe('Profondeur des sous-boards inclus (0 = seulement cités)'),
-        output_path: z.string().optional().describe('Chemin local du fichier .md à écrire (facultatif)'),
-        overwrite: z.boolean().default(false).describe('true : remplace output_path s’il existe déjà'),
+        board_id: z.string().describe('Id of the board to export or its app.milanote.com URL'),
+        depth: z.number().int().min(0).max(3).default(0).describe('Depth of included sub-boards (0 = only mentioned)'),
+        output_path: z.string().optional().describe('Local path of the .md file to write (optional)'),
+        overwrite: z.boolean().default(false).describe('true: replaces output_path if it already exists'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
@@ -43,9 +43,9 @@ export function registerExportBoardMarkdown(server: McpServer, mn: Milanote): vo
       run(async () => {
         const res = await mn.exportBoardMarkdown({ boardId: board_id, depth });
         const written = output_path ? await writeMarkdownFile(output_path, res.markdown, overwrite) : undefined;
-        const skipped = res.skipped.length ? `, ${res.skipped.length} sous-board(s) illisible(s)` : '';
+        const skipped = res.skipped.length ? `, ${res.skipped.length} unreadable sub-board(s)` : '';
         return ok(
-          `Board ${res.boardId} exporté (${res.boardsExported.length} board(s)${skipped}, ${res.markdown.length} caractères${written ? `, écrit dans ${written}` : ''}).`,
+          `Board ${res.boardId} exported (${res.boardsExported.length} board(s)${skipped}, ${res.markdown.length} characters${written ? `, written to ${written}` : ''}).`,
           { ...res, outputPath: written },
         );
       }),

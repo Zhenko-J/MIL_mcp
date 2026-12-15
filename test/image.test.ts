@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readImageInfo } from '../src/image/dimensions.js';
 
-/** PNG minimal : signature + IHDR (dimensions, profondeur, type couleur). */
+/** Minimal PNG: signature + IHDR (dimensions, bit depth, color type). */
 function png(width: number, height: number, colorType: number): Buffer {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -18,7 +18,7 @@ function png(width: number, height: number, colorType: number): Buffer {
   ]);
 }
 
-/** JPEG minimal : SOI, un segment APP0, puis SOF0 avec les dimensions. */
+/** Minimal JPEG: SOI, an APP0 segment, then SOF0 with the dimensions. */
 function jpeg(width: number, height: number): Buffer {
   const app0 = Buffer.concat([Buffer.from([0xff, 0xe0, 0, 16]), Buffer.alloc(14)]);
   const sof = Buffer.alloc(2 + 2 + 7);
@@ -50,17 +50,17 @@ function webpVp8x(width: number, height: number, alpha: boolean): Buffer {
   return b;
 }
 
-test('readImageInfo : PNG, avec et sans alpha', () => {
+test('readImageInfo: PNG, with and without alpha', () => {
   assert.deepEqual(readImageInfo(png(64, 48, 6)), { width: 64, height: 48, mime: 'image/png', ext: 'png', transparent: true });
   assert.equal(readImageInfo(png(640, 480, 2)).transparent, false);
 });
 
-test('readImageInfo : JPEG (SOF0 après un segment APP0), GIF et WebP VP8X', () => {
+test('readImageInfo: JPEG (SOF0 after an APP0 segment), GIF and WebP VP8X', () => {
   assert.deepEqual(readImageInfo(jpeg(1920, 1080)), { width: 1920, height: 1080, mime: 'image/jpeg', ext: 'jpg', transparent: false });
   assert.deepEqual(readImageInfo(gif(10, 20)), { width: 10, height: 20, mime: 'image/gif', ext: 'gif', transparent: true });
   assert.deepEqual(readImageInfo(webpVp8x(300, 200, true)), { width: 300, height: 200, mime: 'image/webp', ext: 'webp', transparent: true });
 });
 
-test('readImageInfo : rejette un fichier qui n’est pas une image', () => {
-  assert.throws(() => readImageInfo(Buffer.from('%PDF-1.7 ....................')), /non reconnu/);
+test('readImageInfo: rejects a file that is not an image', () => {
+  assert.throws(() => readImageInfo(Buffer.from('%PDF-1.7 ....................')), /Unrecognized/);
 });

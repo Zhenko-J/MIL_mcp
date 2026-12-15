@@ -7,22 +7,22 @@ export function registerSearchBoards(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'search_boards',
     {
-      title: 'Rechercher dans Milanote',
+      title: 'Search Milanote',
       description:
-        'Recherche plein texte côté serveur dans tous les boards du compte (même appel que la loupe du client web). ' +
-        'Renvoie les boards qui contiennent le texte, avec leur chemin, et pour chacun les cartes qui matchent avec un ' +
-        'extrait. Lecture seule.',
+        'Server-side full-text search across all boards of the account (same call as the web client search). ' +
+        'Returns the boards that contain the text, with their path, and for each one the matching elements with an ' +
+        'excerpt. Read-only.',
       inputSchema: {
-        query: z.string().min(1).max(200).describe('Texte recherché'),
-        limit: z.number().int().min(1).max(100).default(25).describe('Nombre maximal de boards renvoyés'),
-        sort: z.enum(['viewed', 'modified']).default('viewed').describe('Ordre : derniers consultés (défaut) ou derniers modifiés'),
+        query: z.string().min(1).max(200).describe('Text to search for'),
+        limit: z.number().int().min(1).max(100).default(25).describe('Maximum number of boards returned'),
+        sort: z.enum(['viewed', 'modified']).default('viewed').describe('Order: last viewed (default) or last modified'),
       },
       annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
     },
     ({ query, limit, sort }) =>
       run(async () => {
         const res = await mn.searchBoards({ query, limit, sort });
-        return ok(`${res.total} board(s) pour « ${query} »${res.hits.length < res.total ? ` (${res.hits.length} renvoyés)` : ''}.`, res);
+        return ok(`${res.total} board(s) for "${query}"${res.hits.length < res.total ? ` (${res.hits.length} returned)` : ''}.`, res);
       }),
   );
 }

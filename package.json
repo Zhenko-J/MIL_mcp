@@ -2,7 +2,7 @@
   "name": "milanote-mcp",
   "version": "0.10.0",
   "private": true,
-  "description": "Serveur MCP local (stdio) non officiel pour lire et écrire dans Milanote via l'API interne du client web.",
+  "description": "Unofficial local (stdio) MCP server to read and write Milanote boards through the web client's internal API.",
   "type": "module",
   "engines": {
     "node": ">=22"

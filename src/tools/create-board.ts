@@ -7,20 +7,20 @@ export function registerCreateBoard(server: McpServer, mn: Milanote): void {
   server.registerTool(
     'create_board',
     {
-      title: 'Créer un sous-board',
+      title: 'Create a sub-board',
       description:
-        "Crée un sous-board (titre, couleur facultative) sur le canvas d'un board Milanote, puis renvoie son id. " +
-        'Écriture réelle seulement si MILANOTE_ENABLE_WRITE=1 ; dry_run=true renvoie les actions sans rien envoyer. ' +
-        'Pas de nouvelle tentative automatique.',
+        'Creates a sub-board (title, optional color) on the canvas of a Milanote board, then returns its id. ' +
+        'Real write only if MILANOTE_ENABLE_WRITE=1; dry_run=true returns the actions without sending anything. ' +
+        'No automatic retry.',
       inputSchema: {
-        parent_board_id: z.string().describe('Id du board parent ou son URL app.milanote.com'),
-        title: z.string().min(1).max(200).describe('Titre du nouveau board'),
+        parent_board_id: z.string().describe('Parent board id or its app.milanote.com URL'),
+        title: z.string().min(1).max(200).describe('Title of the new board'),
         color: z
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
           .optional()
-          .describe('Couleur hexadécimale (#rrggbb) ; sinon Milanote choisit'),
-        dry_run: z.boolean().default(false).describe('true : construit les actions sans les envoyer'),
+          .describe('Hexadecimal color (#rrggbb); otherwise Milanote chooses'),
+        dry_run: z.boolean().default(false).describe('true: builds the actions without sending them'),
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -28,7 +28,7 @@ export function registerCreateBoard(server: McpServer, mn: Milanote): void {
       run(async () => {
         const res = await mn.createBoard({ parentBoardId: parent_board_id, title, color, dryRun: dry_run });
         return ok(
-          res.dryRun ? `dry_run : board ${res.elementId} non créé.` : `Board « ${title} » créé (${res.elementId}) dans ${res.boardId}.`,
+          res.dryRun ? `dry_run: board ${res.elementId} not created.` : `Board "${title}" created (${res.elementId}) in ${res.boardId}.`,
           res,
         );
       }),

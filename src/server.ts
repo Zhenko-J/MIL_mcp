@@ -22,8 +22,8 @@ import { registerTrashElements } from './tools/trash-elements.js';
 import { VERSION } from './version.js';
 
 async function main(): Promise<void> {
-  // Seuls les réglages invalides empêchent le démarrage. Une session absente ou expirée n'est signalée qu'à l'appel
-  // d'outil (message lisible par Claude), et elle est relue à chaque appel : pas de redémarrage après « npm run session ».
+  // Only invalid settings prevent startup. A missing or expired session is only reported on a tool
+  // call (message readable by Claude), and it is read again on each call: no restart after "npm run session".
   const settings = loadSettings();
   const auth = new AuthProvider();
   const refresher = new SessionRefresher(settings.autoRefresh);
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
 
   await server.connect(new StdioServerTransport());
   refresher.maybeRefresh();
-  // stderr uniquement (stdout = protocole MCP). Jamais le jeton.
+  // stderr only (stdout = MCP protocol). Never the token.
   let session: string;
   try {
     const s = auth.current();
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
   } catch (err) {
     session = `SANS SESSION (${err instanceof Error ? err.message : String(err)})`;
   }
-  console.error(`milanote-mcp ${VERSION} prêt (écritures ${settings.enableWrite ? 'ACTIVÉES' : 'désactivées'}, ${session}).`);
+  console.error(`milanote-mcp ${VERSION} ready (writes ${settings.enableWrite ? 'ENABLED' : 'disabled'}, ${session}).`);
 }
 
 main().catch((err: unknown) => {

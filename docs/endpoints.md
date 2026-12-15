@@ -1,231 +1,237 @@
-# Milanote : API interne observée (étape 1 du projet milanote-mcp)
+# Milanote: observed internal API (step 1 of the milanote-mcp project)
 
-Capture du 2026-10-08, client web Milanote `3.18.136`, compte personnel, board de test **MCP-TEST**.
-Méthode : Playwright MCP (réseau, trames WebSocket via un hook `addInitScript`) et analyse statique
-des bundles JS de `static.milanote.com` (copie locale, recherche de texte). REA n'a **pas** pu servir dans cette session :
-les origines Milanote n'étaient pas autorisées (voir « Inconnues »).
+Captured on 2026-10-08, Milanote web client `3.18.136`, personal account, test board **MCP-TEST**.
+Method: Playwright MCP (network, WebSocket frames through an `addInitScript` hook) and static analysis
+of the JS bundles from `static.milanote.com` (local copy, text search). REA could **not** be used in this session:
+the Milanote origins were not allowed (see "Unknowns").
 
-Légende des sources : **[obs]** observé sur le réseau · **[stat]** lu dans le bundle JS, non exécuté · **[inf]** déduction.
+Source legend: **[obs]** observed on the network · **[stat]** read in the JS bundle, not executed · **[inf]** inference.
 
-Fixtures anonymisées : `test/fixtures/` (ids remplacés de façon cohérente, textes réels masqués, aucun secret).
-Les fixtures `ws-*` et `rest-board-mcp-test.json` gardent les textes, tous fictifs, saisis sur le board de test.
-
----
-
-## 1. Verdict de la porte de décision : les écritures passent par **WebSocket**
-
-| Opération | Canal | Détail |
-|---|---|---|
-| Lecture (boards, éléments, utilisateur) | REST `GET /api/…` | [obs] |
-| Création / modification / suppression d'éléments | **socket.io**, événement `action` | [obs] `ELEMENT_CREATE`, `ELEMENT_UPDATE`, `ELEMENT_SET_TYPE` ; [stat] `ELEMENT_DELETE`, `ELEMENT_MOVE`… |
-| Aperçu d'un lien (unfurl) | REST `POST /media-service/api/link` | [obs] appelé entre la création et `ELEMENT_SET_TYPE` |
-| Upload d'image | REST `POST /api/elements/attachments/presign`, puis `PUT` S3 | [obs] métadonnées ensuite écrites par WebSocket |
-
-**Conséquence pour le plan.** Un client d'écriture doit parler socket.io (Engine.IO v4) : connexion authentifiée,
-émission `42["action",{…}]` et attente de l'acquittement `43[{"status":200}]`.
-**Décision (2026-10-08) : ajouter la dépendance `socket.io-client`** au périmètre « SDK MCP + zod ». Elle gère le
-protocole complet (ping/pong, ack, reconnexion) ; dans Node, elle accepte `extraHeaders: { cookie: "mn-token=…" }`.
-
-**Écriture validée depuis Node (2026-10-08)** [obs] : une seule connexion WebSocket native Node 24 avec le cookie
-`mn-token`, sans jeton WAF ni `tokens` de permission, puis `ELEMENT_CREATE` d'une `CARD`. Acquittement 200, et l'élément
-est **retrouvé** par `GET /api/elements` sur MCP-TEST, en section `CANVAS` (id `…NODEts01`, `clientId` choisi librement).
-
-⚠️ L'acquittement `{"status":200}` **ne prouve rien** : le serveur répond 200 à une connexion et à un `update-channels`
-**sans cookie**, et `POST /api/actions` répond `success:true` sans rien créer. Le MCP doit toujours **relire en REST**
-après une écriture pour confirmer.
-
-Piste écartée : **`POST /api/actions`** avec `{action}` [stat] (le client ne s'en sert que pour une action de navigation).
-Testé une fois le 2026-10-08 sur MCP-TEST [obs] : `ELEMENT_CREATE` d'une `CARD` (id `…RESTts01`, payload calqué sur la
-capture WebSocket, sans `tokens`, `deviceId` ni `sessionId`). Réponse `200 {"success":true}`, mais **rien n'est créé** :
-l'élément est absent du board et `GET /api/elements?ids=…` répond `BOARD_NOT_FOUND`. Le serveur accepte l'appel sans
-l'appliquer ; l'endpoint semble réservé à des actions annexes (navigation, analytique). On ne peut pas exclure qu'il manque
-un champ, mais un « succès » qui n'écrit rien rend cette voie inutilisable : **les écritures passent par socket.io**.
-
-Le repli sur une v1 en lecture seule reste possible : toute la lecture est en REST.
+Anonymized fixtures: `test/fixtures/` (ids replaced consistently, real texts masked, no secrets).
+The `ws-*` fixtures and `rest-board-mcp-test.json` keep the texts, all fictitious, typed on the test board.
 
 ---
 
-## 2. Authentification
+## 1. Decision gate verdict: writes go through **WebSocket**
 
-| Élément | Valeur / forme | Source |
+| Operation | Channel | Detail |
 |---|---|---|
-| Jeton de session | JWT HS256, claims `_id`, `rootBoardId`, `role`, `platform`, `iat` ; **pas d'`exp`** | [obs] |
-| Transport n°1 | en-tête `Authorization: Bearer <JWT>` (copie dans `localStorage.token`) | [obs] |
-| Transport n°2 | cookie **HttpOnly** `mn-token` (même JWT, cookie de session) | [obs] |
-| REST avec cookie seul | `GET /api/boards?ids=…` → 200 sans en-tête Bearer | [obs] |
-| Socket.io | authentifié par le cookie `mn-token` ; URL `wss://app.milanote.com/socket.io/?userId=<userId>&EIO=4&transport=websocket` | [obs] |
-| `accept-version: 3.18.136` | envoyé par le client, **non requis** (200 sans) | [obs] |
-| AWS WAF | cookie `aws-waf-token` (~4 jours) et en-tête `x-aws-waf-token` ; défi JS `awswaf/…/challenge.compact.js`. Il protège `static.milanote.com` (curl → page de défi), mais **pas l'API ni le socket** : depuis Node, sans jeton WAF et avec l'UA par défaut, `users/me`, `boards`, le handshake et le connect socket.io répondent normalement | [obs] |
-| Socket sans cookie | connexion et `update-channels` acquittés 200 **même sans cookie** : authentification vérifiée au traitement des actions, pas à la connexion | [obs] |
-| Migration en cours | appels `auth/upgrade-better-auth-session` / `downgrade-…`, « legacy token » contre « Better Auth session » | [stat] |
-| Connexion | `POST /api/auth/login` (reCAPTCHA invisible et WAF sur la page) : **ne pas automatiser** | [obs] |
+| Read (boards, elements, user) | REST `GET /api/…` | [obs] |
+| Create / update / delete elements | **socket.io**, `action` event | [obs] `ELEMENT_CREATE`, `ELEMENT_UPDATE`, `ELEMENT_SET_TYPE`; [stat] `ELEMENT_DELETE`, `ELEMENT_MOVE`… |
+| Link preview (unfurl) | REST `POST /media-service/api/link` | [obs] called between creation and `ELEMENT_SET_TYPE` |
+| Image upload | REST `POST /api/elements/attachments/presign`, then S3 `PUT` | [obs] metadata then written over WebSocket |
 
-**Variables d'environnement à prévoir** (ajustement du brief) : une seule, `MILANOTE_TOKEN` (le JWT, lu dans le cookie
-`mn-token` ou dans `localStorage.token`), utilisée en `Authorization: Bearer` pour le REST et en cookie `mn-token` pour le
-socket. Ni jeton WAF ni user-agent particulier ne sont nécessaires (testé depuis Node le 2026-10-08).
+**Consequence for the plan.** A write client has to speak socket.io (Engine.IO v4): authenticated connection,
+emit `42["action",{…}]` and wait for the acknowledgement `43[{"status":200}]`.
+**Decision (2026-10-08): add the `socket.io-client` dependency** to the "MCP SDK + zod" scope. It handles the
+full protocol (ping/pong, ack, reconnection); in Node, it accepts `extraHeaders: { cookie: "mn-token=…" }`.
 
-### Migration Better Auth observée le 2026-10-09 (client `3.18.137`) [obs]
+**Write validated from Node (2026-10-08)** [obs]: a single native Node 24 WebSocket connection with the `mn-token`
+cookie, without a WAF token or permission `tokens`, then `ELEMENT_CREATE` of a `CARD`. Acknowledgement 200, and the
+element is **found again** by `GET /api/elements` on MCP-TEST, in section `CANVAS` (id `…NODEts01`, `clientId` freely
+chosen).
 
-Le lendemain de la capture, le compte était passé sur la nouvelle session :
+⚠️ The `{"status":200}` acknowledgement **proves nothing**: the server answers 200 to a connection and to an
+`update-channels` **without a cookie**, and `POST /api/actions` answers `success:true` without creating anything. The
+MCP must always **read back over REST** after a write to confirm it.
 
-| Élément | Valeur / forme |
+Discarded option: **`POST /api/actions`** with `{action}` [stat] (the client only uses it for a navigation action).
+Tested once on 2026-10-08 on MCP-TEST [obs]: `ELEMENT_CREATE` of a `CARD` (id `…RESTts01`, payload modelled on the
+WebSocket capture, without `tokens`, `deviceId` or `sessionId`). Response `200 {"success":true}`, but **nothing is
+created**: the element is missing from the board and `GET /api/elements?ids=…` answers `BOARD_NOT_FOUND`. The server
+accepts the call without applying it; the endpoint seems reserved for side actions (navigation, analytics). A missing
+field cannot be ruled out, but a "success" that writes nothing makes this route unusable: **writes go through
+socket.io**.
+
+Falling back to a read-only v1 remains possible: all reads are REST.
+
+---
+
+## 2. Authentication
+
+| Item | Value / shape | Source |
+|---|---|---|
+| Session token | JWT HS256, claims `_id`, `rootBoardId`, `role`, `platform`, `iat`; **no `exp`** | [obs] |
+| Transport #1 | `Authorization: Bearer <JWT>` header (copy in `localStorage.token`) | [obs] |
+| Transport #2 | **HttpOnly** cookie `mn-token` (same JWT, session cookie) | [obs] |
+| REST with cookie only | `GET /api/boards?ids=…` → 200 without a Bearer header | [obs] |
+| Socket.io | authenticated by the `mn-token` cookie; URL `wss://app.milanote.com/socket.io/?userId=<userId>&EIO=4&transport=websocket` | [obs] |
+| `accept-version: 3.18.136` | sent by the client, **not required** (200 without it) | [obs] |
+| AWS WAF | `aws-waf-token` cookie (~4 days) and `x-aws-waf-token` header; JS challenge `awswaf/…/challenge.compact.js`. It protects `static.milanote.com` (curl → challenge page), but **not the API or the socket**: from Node, without a WAF token and with the default UA, `users/me`, `boards`, the handshake and the socket.io connect answer normally | [obs] |
+| Socket without cookie | connection and `update-channels` acknowledged with 200 **even without a cookie**: authentication is checked when actions are processed, not on connection | [obs] |
+| Migration in progress | calls to `auth/upgrade-better-auth-session` / `downgrade-…`, "legacy token" versus "Better Auth session" | [stat] |
+| Sign-in | `POST /api/auth/login` (invisible reCAPTCHA and WAF on the page): **do not automate** | [obs] |
+
+**Environment variables to plan for** (adjustment to the brief): a single one, `MILANOTE_TOKEN` (the JWT, read from
+the `mn-token` cookie or from `localStorage.token`), used as `Authorization: Bearer` for REST and as the `mn-token`
+cookie for the socket. Neither a WAF token nor a particular user agent is needed (tested from Node on 2026-10-08).
+
+### Better Auth migration observed on 2026-10-09 (client `3.18.137`) [obs]
+
+The day after the capture, the account had moved to the new session:
+
+| Item | Value / shape |
 |---|---|
-| Cookie de session | **`__Secure-milanote.session_token`**, HttpOnly, Secure, 79 caractères (pas un JWT), expiration ~30 jours (vu : 2026-11-10) |
-| `mn-token`, `localStorage.token` | **absents** ; `localStorage.betterAuthSessionUser` contient `{_id, rootBoardId}` |
-| Appels REST | **aucun en-tête `Authorization`** ; cookie seul (`withCredentials`), plus `accept-version` et `x-aws-waf-token` |
-| Après connexion | `POST /api/auth/upgrade-better-auth-session` |
-| Socket.io | même URL (`?userId=…&EIO=4&transport=websocket`) ; depuis Node, le cookie Better Auth en `extraHeaders` suffit : les 5 écritures du test de fumée sont confirmées |
-| Depuis Node | REST et socket fonctionnent avec ce seul cookie, sans jeton WAF (test de fumée complet, lecture + 5 écritures) |
+| Session cookie | **`__Secure-milanote.session_token`**, HttpOnly, Secure, 79 characters (not a JWT), expires after ~30 days (seen: 2026-11-10) |
+| `mn-token`, `localStorage.token` | **absent**; `localStorage.betterAuthSessionUser` holds `{_id, rootBoardId}` |
+| REST calls | **no `Authorization` header**; cookie only (`withCredentials`), plus `accept-version` and `x-aws-waf-token` |
+| After sign-in | `POST /api/auth/upgrade-better-auth-session` |
+| Socket.io | same URL (`?userId=…&EIO=4&transport=websocket`); from Node, the Better Auth cookie in `extraHeaders` is enough: the 5 writes of the smoke test are confirmed |
+| From Node | REST and socket work with this cookie alone, without a WAF token (full smoke test, read + 5 writes) |
 
-Conséquence : le serveur accepte `MILANOTE_SESSION_TOKEN` (valeur de ce cookie, mode `session`) en priorité, et garde
-`MILANOTE_TOKEN` (mode `jwt`) en secours. En mode `session`, `userId` et `rootBoardId` sont lus une fois dans `GET users/me`.
+Consequence: the server accepts `MILANOTE_SESSION_TOKEN` (value of this cookie, `session` mode) first, and keeps
+`MILANOTE_TOKEN` (`jwt` mode) as a fallback. In `session` mode, `userId` and `rootBoardId` are read once from
+`GET users/me`.
 
-Depuis la v0.9 (2026-11-16), le fichier de session vit dans `%USERPROFILE%\.milanote-mcp\` : sous `%LOCALAPPDATA%`, les
-processus lancés par l'application Claude (paquet MSIX) lisaient une copie privée redirigée, expirée, et non le fichier
-écrit par `npm run session` (voir README). Le serveur relit ce fichier à chaque appel et démarre même sans session.
+Since v0.9 (2026-11-16), the session file lives in `%USERPROFILE%\.milanote-mcp\`: under `%LOCALAPPDATA%`, the
+processes started by the Claude application (MSIX package) read a redirected, expired private copy, not the file
+written by `npm run session` (see README). The server reads this file again on every call and starts even without a
+session.
 
-Les jetons de permission (`tokens: ["<JWT>", …]`, claims `permissionIds`, `aclIds`) viennent de
-`GET /api/permissions/token/?ids=…&elementIds=…`. Ils servent aux boards partagés ou publics ; le client les joint à chaque action.
+Permission tokens (`tokens: ["<JWT>", …]`, claims `permissionIds`, `aclIds`) come from
+`GET /api/permissions/token/?ids=…&elementIds=…`. They are used for shared or public boards; the client attaches them
+to every action.
 
 ---
 
-## 3. Lecture (REST, base `https://app.milanote.com/api/`)
+## 3. Reads (REST, base `https://app.milanote.com/api/`)
 
-| Outil MCP | Requête | Réponse | Fixture |
+| MCP tool | Request | Response | Fixture |
 |---|---|---|---|
-| (amorçage) | `GET users/me` | `{user:{_id, rootBoardId, quickNotesRootId, clientId, clientTick, …}, elements:{<rootBoardId>: BOARD}}` | `rest-users-me.json` |
-| `list_boards` | `GET boards?ids=<rootBoardId>&loadAncestors=true` | `{elements:{<id>: élément}, childrenReturned:{<id>:true}, boardIds, elementCount, …}` : board **et enfants** | `rest-boards-home.json` |
-| `get_board` | `GET boards?ids=<boardId>&excludeSelf=false&loadAncestors=true` | même forme ; inclut les sections `CANVAS` et `INBOX` (« À trier ») | `rest-board-mcp-test.json` |
-| (contenu de colonnes, etc.) | `GET elements?ids=<id,id,…>&loadAncestors=true[&tokens=<JWT>]` | `{elements:{…}, errors:{<id>:{code:"BOARD_NOT_FOUND"…}}}` | `rest-elements-batch.json` |
-| (fraîcheur cache) | `GET boards/modified?ids=<id,…>` | `{modifiedTimes:{…}}` | — |
-| `search_boards` (P2) | `GET boards/search?query=<texte>&offset=0&sort=viewed&locale=fr-FR` (loupe du client web) | [obs] 2026-10-09 : `{offset, total, size, results:[{_id, board:<BOARD>, modifiedTime, viewedTime, score, elementCounts, ancestors:[{_id,title}], innerHits:[{_id, elementType, content:["[hit]MCP[/hit]-TEST"], labels}], ownerId, userIds}], sort, timestamp}`. Avec `sort=relevance`, `results` est vide. | `rest-boards-search.json` |
-| `list_trash`, `restore_elements` | `GET users/me/trash?other-users=false` (ouverture du panneau Corbeille, capturé le 2026-11-16) | `{totalCount, hasMore, earliestTimestamp, earliestId, elements:{<id>: élément}, comments}` : corbeille de **tout le compte**, plus récents d'abord ; `location:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation:{parentId, section, position}}}`. Un élément à la corbeille est **illisible** par `GET elements?ids=` (`errors.<id>.code = "BOARD_DELETED"`, 404) ; `GET boards?ids=<boardId>-trash` répond vide | — |
-| `export_board_markdown` (P1) | **Pas d'appel dédié** : rendu Markdown côté client (`src/export/markdown.ts`) à partir de `GET boards?ids=…` par board, en largeur d'abord jusqu'à `depth` (25 boards max). L'export serveur `POST export/<elementId>` `{format, fileType, quality, includeChildBoards, locale, timezone}` [stat] reste non vérifié | — | — |
+| (bootstrap) | `GET users/me` | `{user:{_id, rootBoardId, quickNotesRootId, clientId, clientTick, …}, elements:{<rootBoardId>: BOARD}}` | `rest-users-me.json` |
+| `list_boards` | `GET boards?ids=<rootBoardId>&loadAncestors=true` | `{elements:{<id>: element}, childrenReturned:{<id>:true}, boardIds, elementCount, …}`: board **and children** | `rest-boards-home.json` |
+| `get_board` | `GET boards?ids=<boardId>&excludeSelf=false&loadAncestors=true` | same shape; includes the `CANVAS` and `INBOX` ("Unsorted") sections | `rest-board-mcp-test.json` |
+| (column contents, etc.) | `GET elements?ids=<id,id,…>&loadAncestors=true[&tokens=<JWT>]` | `{elements:{…}, errors:{<id>:{code:"BOARD_NOT_FOUND"…}}}` | `rest-elements-batch.json` |
+| (cache freshness) | `GET boards/modified?ids=<id,…>` | `{modifiedTimes:{…}}` | — |
+| `search_boards` (P2) | `GET boards/search?query=<text>&offset=0&sort=viewed&locale=fr-FR` (the web client's magnifier) | [obs] 2026-10-09: `{offset, total, size, results:[{_id, board:<BOARD>, modifiedTime, viewedTime, score, elementCounts, ancestors:[{_id,title}], innerHits:[{_id, elementType, content:["[hit]MCP[/hit]-TEST"], labels}], ownerId, userIds}], sort, timestamp}`. With `sort=relevance`, `results` is empty. | `rest-boards-search.json` |
+| `list_trash`, `restore_elements` | `GET users/me/trash?other-users=false` (opening the Trash panel, captured on 2026-11-16) | `{totalCount, hasMore, earliestTimestamp, earliestId, elements:{<id>: element}, comments}`: trash of the **whole account**, most recent first; `location:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation:{parentId, section, position}}}`. An element in the trash is **unreadable** through `GET elements?ids=` (`errors.<id>.code = "BOARD_DELETED"`, 404); `GET boards?ids=<boardId>-trash` returns nothing | — |
+| `export_board_markdown` (P1) | **No dedicated call**: Markdown rendered client-side (`src/export/markdown.ts`) from `GET boards?ids=…` per board, breadth-first down to `depth` (25 boards max). The server export `POST export/<elementId>` `{format, fileType, quality, includeChildBoards, locale, timezone}` [stat] remains unverified | — | — |
 
-Remarques :
-- Les colonnes (`COLUMN`) et les alias (`ALIAS`, `content.linkTo`) apparaissent dans la réponse ; leur contenu peut
-  demander un `GET elements?ids=…` supplémentaire, d'après ce que fait le client [obs].
-- Un élément rangé **dans une colonne** a `location.parentId = <id de la colonne>` et `section: "INBOX"`, avec une position
-  `{index, score}` au lieu de `{x, y}` [obs]. La section `INBOX` d'un board, elle, correspond à « À trier ».
-- `GET users/me` renvoie aussi `user.local.password` (empreinte) et `otToken` : **ne jamais renvoyer cette réponse brute**
-  dans un outil MCP.
+Notes:
+- Columns (`COLUMN`) and aliases (`ALIAS`, `content.linkTo`) appear in the response; their contents may need an
+  extra `GET elements?ids=…`, judging by what the client does [obs].
+- An element placed **in a column** has `location.parentId = <column id>` and `section: "INBOX"`, with a position
+  `{index, score}` instead of `{x, y}` [obs]. A board's `INBOX` section, on the other hand, is "Unsorted".
+- `GET users/me` also returns `user.local.password` (hash) and `otToken`: **never return this raw response** from an
+  MCP tool.
 
-### Modèle d'élément (pour les schémas Zod)
+### Element model (for the Zod schemas)
 
 ```
 { id, _id, elementType, location:{ parentId, section, position:{x,y,score}|{index,score} },
-  content:{…selon le type…}, acl:{<userId>:number}, meta:{creator, createdTime, modifiedTime, modifiedBy, platform, versionId}, __v }
+  content:{…depends on the type…}, acl:{<userId>:number}, meta:{creator, createdTime, modifiedTime, modifiedBy, platform, versionId}, __v }
 ```
 
-- `elementType` [stat] : `ALIAS BOARD COLUMN CARD LINK LINE IMAGE FILE COMMENT_THREAD TASK_LIST TASK CLONE SKETCH ANNOTATION COLOR_SWATCH DOCUMENT TABLE` (+ `SKELETON`, `UNKNOWN` internes).
-- `location.section` [stat] : `CANVAS INBOX TRASH DELETED ATTACHED QUICK_NOTES`.
-- Contenu par type [obs] :
-  - `BOARD` : `title, icon{type:"mn-svg"|"string",…}, color, secondaryColor, defaultColorPalette[], inbox:"OPEN"|"CLOSED"`.
-  - `CARD` (note) : `textContent` = **document ProseMirror** (voir §5).
-  - `LINK` : `url, mediaType, link{url,title}, provider{url,name,display}, caption` (ProseMirror) `, showCaption`.
-  - `IMAGE` : `image{width,height,original,regular,large,huge,thumb,primaryColor,transparent}, attachmentId, file{type,ext,mime,filename,size}`.
+- `elementType` [stat]: `ALIAS BOARD COLUMN CARD LINK LINE IMAGE FILE COMMENT_THREAD TASK_LIST TASK CLONE SKETCH ANNOTATION COLOR_SWATCH DOCUMENT TABLE` (+ internal `SKELETON`, `UNKNOWN`).
+- `location.section` [stat]: `CANVAS INBOX TRASH DELETED ATTACHED QUICK_NOTES`.
+- Content by type [obs]:
+  - `BOARD`: `title, icon{type:"mn-svg"|"string",…}, color, secondaryColor, defaultColorPalette[], inbox:"OPEN"|"CLOSED"`.
+  - `CARD` (note): `textContent` = **ProseMirror document** (see §5).
+  - `LINK`: `url, mediaType, link{url,title}, provider{url,name,display}, caption` (ProseMirror) `, showCaption`.
+  - `IMAGE`: `image{width,height,original,regular,large,huge,thumb,primaryColor,transparent}, attachmentId, file{type,ext,mime,filename,size}`.
 
 ---
 
-## 4. Écriture (socket.io, événement `action`)
+## 4. Writes (socket.io, `action` event)
 
-Trame émise : `42<n>["action", <payload>]`, acquittement serveur `43<n>[{"status":200}]` [obs].
-Champs communs du payload [obs] [stat] :
+Emitted frame: `42<n>["action", <payload>]`, server acknowledgement `43<n>[{"status":200}]` [obs].
+Common payload fields [obs] [stat]:
 
 ```
 type, timestamp (ms), sync:true,
 user:{ _id, clientId, clientTick }, deviceId:"mdid-…", sessionId:"msid-…",
-channels:[<boardId parent>, …], tokens:[<jetons de permission>], activity:{track, boardId, elementTypes?}
+channels:[<parent boardId>, …], tokens:[<permission tokens>], activity:{track, boardId, elementTypes?}
 ```
 
-### Génération des ids (côté client) [stat] [obs]
+### Id generation (client-side) [stat] [obs]
 
-`id = base62(floor(Date.now()/1000)) [6 car.] + clientId [6 car.] + base62(tick % 3844) [2 car., complété par des 0]`
-(alphabet base62 `0-9a-zA-Z`). Le serveur valide une longueur de 14 ou 15 et un horodatage postérieur au 2016-02-29.
-Le `clientId` est fourni par le serveur (`users/me`) et **change à chaque chargement** ; `clientTick` s'incrémente à chaque id.
-Vérifié sur un id réel capturé (2026-10-08T14:25:40Z, tick 814) ; exemple de même forme : `1XeP40TeStCld8`
-= `1XeP40` (secondes) + `TeStCl` (client) + `d8` (tick 814).
+`id = base62(floor(Date.now()/1000)) [6 chars] + clientId [6 chars] + base62(tick % 3844) [2 chars, padded with 0]`
+(base62 alphabet `0-9a-zA-Z`). The server accepts a length of 14 or 15 and a timestamp after 2016-02-29.
+The `clientId` is provided by the server (`users/me`) and **changes on every load**; `clientTick` increments with
+every id. Checked against a real captured id (2026-10-08T14:25:40Z, tick 814); an example of the same shape:
+`1XeP40TeStCld8` = `1XeP40` (seconds) + `TeStCl` (client) + `d8` (tick 814).
 
-### Scénarios capturés (tous sur MCP-TEST)
+### Captured scenarios (all on MCP-TEST)
 
-| Outil MCP | Séquence observée | Fixtures |
+| MCP tool | Observed sequence | Fixtures |
 |---|---|---|
-| `create_board` (P2) | `ELEMENT_CREATE {elementType:"BOARD", location:{parentId, section:"CANVAS", position}, content:{title:null,…}}` puis `ELEMENT_UPDATE {updates:[{id, changes:{title, icon, color}}]}` | `ws-02`, `ws-03` |
-| `add_link` (P0) | 1. `ELEMENT_CREATE {elementType:"LINK", content:{url:null}}` → 2. REST `POST /media-service/api/link {url, elementId, environmentFolder:"p", userId, locale}` → 3. `ELEMENT_SET_TYPE {id, elementType:"LINK", changes:<réponse unfurl : link, provider, mediaType, image, caption, showCaption>}` | `ws-04`, `http-media-link-*`, `ws-05` |
-| `add_note` (P0) | `ELEMENT_CREATE {elementType:"CARD", content:{textContent:null}}` puis `ELEMENT_UPDATE {changes:{textContent:<doc>}, meta:{modifiedVersionId, versionId}}` | `ws-06`, `ws-07` |
-| `restore_elements` | `ELEMENT_MOVE_MULTI {moves:[{id, location:<restoreLocation lu dans la corbeille>, from:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation}}}], moveOperation:"DROP", monitoring:{operation:"DROP"}, activity:{sourceBoardId:"<boardId>-trash", destinationBoardId:<boardId>, …}, channels:[<boardId>]}` (carte glissée hors du panneau Corbeille, 2026-11-16) | `ws-11` |
-| `create_column` | `ELEMENT_CREATE {elementType:"COLUMN", location:{section:"CANVAS", position:{x,y,score}}, content:{title:null}}` (outil « Colonne » glissé sur la toile) puis `ELEMENT_UPDATE {updates:[{id, changes:{title}}]}` (double-clic sur le titre) | `ws-12`, `ws-15` |
-| `move_elements` (colonne) | `ELEMENT_MOVE_MULTI` « DROP » vers `{parentId:<colonne>, section:"INBOX", position:{index, score}}` (colonne vide : `{index:0, score:0}`) | `ws-13` |
-| `move_elements` (autre board) | `ELEMENT_MOVE_MULTI` « DROP » vers `{parentId:<board cible>, section:"INBOX", position:{index, score}}` (carte relâchée vite sur la carte du sous-board ; un survol d'environ 1 s ouvre le board au lieu de déposer), `channels:[<cible>, <source>]` ; le client envoie ensuite `ELEMENT_UPDATE` du board cible `{inbox:"OPEN", inboxAutomaticOpenTimestamp}` (affichage seulement, non reproduit) | `ws-14`, `ws-14b` |
-| `trash_elements` | `ELEMENT_MOVE_MULTI {moves:[{id, location:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation:<from>}}, from:<location actuelle>}], moveOperation:"TRASH", monitoring:{operation:"TRASH"}, activity:{sourceBoardId, destinationBoardId, elementTypes}}` (touche Suppr, capturé le 2026-10-09 ; validé sur 10 cartes d'un coup) | `ws-10` |
-| `add_image` (P1) | 1. `ELEMENT_CREATE {elementType:"IMAGE", location:{section:"INBOX", position:{index,score}}, content:{image:null}}` → 2. REST `POST /api/elements/attachments/presign {filename, contentType, elementId, fileType:"image", imageType:"ELEMENT", fileSize}` → `{presignedUrl}` → 3. `PUT <presignedUrl>` (S3 `milanote.s3-accelerate.amazonaws.com/p/images/<elementId>/<dossier>/<filename>`, expiration 30 min) → 4. `ELEMENT_UPDATE {changes:{image:{width,height,original,transparent}, file:{type,ext,mime,filename,size,lastModified}}}` | `ws-08`, `http-presign-*`, `ws-09` |
+| `create_board` (P2) | `ELEMENT_CREATE {elementType:"BOARD", location:{parentId, section:"CANVAS", position}, content:{title:null,…}}` then `ELEMENT_UPDATE {updates:[{id, changes:{title, icon, color}}]}` | `ws-02`, `ws-03` |
+| `add_link` (P0) | 1. `ELEMENT_CREATE {elementType:"LINK", content:{url:null}}` → 2. REST `POST /media-service/api/link {url, elementId, environmentFolder:"p", userId, locale}` → 3. `ELEMENT_SET_TYPE {id, elementType:"LINK", changes:<unfurl response: link, provider, mediaType, image, caption, showCaption>}` | `ws-04`, `http-media-link-*`, `ws-05` |
+| `add_note` (P0) | `ELEMENT_CREATE {elementType:"CARD", content:{textContent:null}}` then `ELEMENT_UPDATE {changes:{textContent:<doc>}, meta:{modifiedVersionId, versionId}}` | `ws-06`, `ws-07` |
+| `restore_elements` | `ELEMENT_MOVE_MULTI {moves:[{id, location:<restoreLocation read from the trash>, from:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation}}}], moveOperation:"DROP", monitoring:{operation:"DROP"}, activity:{sourceBoardId:"<boardId>-trash", destinationBoardId:<boardId>, …}, channels:[<boardId>]}` (card dragged out of the Trash panel, 2026-11-16) | `ws-11` |
+| `create_column` | `ELEMENT_CREATE {elementType:"COLUMN", location:{section:"CANVAS", position:{x,y,score}}, content:{title:null}}` ("Column" tool dragged onto the canvas) then `ELEMENT_UPDATE {updates:[{id, changes:{title}}]}` (double-click on the title) | `ws-12`, `ws-15` |
+| `move_elements` (column) | `ELEMENT_MOVE_MULTI` "DROP" to `{parentId:<column>, section:"INBOX", position:{index, score}}` (empty column: `{index:0, score:0}`) | `ws-13` |
+| `move_elements` (other board) | `ELEMENT_MOVE_MULTI` "DROP" to `{parentId:<target board>, section:"INBOX", position:{index, score}}` (card released quickly on the sub-board card; hovering for about 1 s opens the board instead of dropping), `channels:[<target>, <source>]`; the client then sends `ELEMENT_UPDATE` of the target board `{inbox:"OPEN", inboxAutomaticOpenTimestamp}` (display only, not reproduced) | `ws-14`, `ws-14b` |
+| `trash_elements` | `ELEMENT_MOVE_MULTI {moves:[{id, location:{parentId:"<boardId>-trash", section:"TRASH", position:{addedDate, restoreLocation:<from>}}, from:<current location>}], moveOperation:"TRASH", monitoring:{operation:"TRASH"}, activity:{sourceBoardId, destinationBoardId, elementTypes}}` (Delete key, captured on 2026-10-09; validated on 10 cards at once) | `ws-10` |
+| `add_image` (P1) | 1. `ELEMENT_CREATE {elementType:"IMAGE", location:{section:"INBOX", position:{index,score}}, content:{image:null}}` → 2. REST `POST /api/elements/attachments/presign {filename, contentType, elementId, fileType:"image", imageType:"ELEMENT", fileSize}` → `{presignedUrl}` → 3. `PUT <presignedUrl>` (S3 `milanote.s3-accelerate.amazonaws.com/p/images/<elementId>/<folder>/<filename>`, expires after 30 min) → 4. `ELEMENT_UPDATE {changes:{image:{width,height,original,transparent}, file:{type,ext,mime,filename,size,lastModified}}}` | `ws-08`, `http-presign-*`, `ws-09` |
 
-Notes :
-- Une image importée par le menu « Images » arrive dans la section **INBOX** (« À trier ») du board ; un glisser-déposer
-  la poserait sur `CANVAS` [inf]. Pour le MCP, créer directement en `CANVAS` avec une position.
-- `ELEMENT_UPDATE` porte `meta.versionId` au format `<sessionId sans « msid- »>-<n>` [obs] ; rôle exact (contrôle de concurrence ?) inconnu.
-- Le serveur relaie aussi les actions des autres utilisateurs (`USER_ACTIVITY_HEARTBEAT`, `USER_DISCONNECT`) : à ignorer.
-- Inventaire des types d'action `ELEMENT_*` [stat] : `CREATE, UPDATE, DIFF_UPDATE, SET_TYPE, DELETE, MOVE, MOVE_MULTI, MOVE_AND_UPDATE, DUPLICATE, CONVERT_TO_CLONE, UPDATE_ACL, …`.
+Notes:
+- An image imported through the "Images" menu lands in the board's **INBOX** section ("Unsorted"); a drag and drop
+  would place it on `CANVAS` [inf]. For the MCP, create it directly on `CANVAS` with a position.
+- `ELEMENT_UPDATE` carries `meta.versionId` in the format `<sessionId without "msid-">-<n>` [obs]; exact role
+  (concurrency control?) unknown.
+- The server also relays other users' actions (`USER_ACTIVITY_HEARTBEAT`, `USER_DISCONNECT`): ignore them.
+- Inventory of `ELEMENT_*` action types [stat]: `CREATE, UPDATE, DIFF_UPDATE, SET_TYPE, DELETE, MOVE, MOVE_MULTI, MOVE_AND_UPDATE, DUPLICATE, CONVERT_TO_CLONE, UPDATE_ACL, …`.
 
 ---
 
-## 5. Texte riche (notes, légendes)
+## 5. Rich text (notes, captions)
 
-Format **ProseMirror/TipTap** JSON [obs] :
+**ProseMirror/TipTap** JSON format [obs]:
 
 ```json
 {"type":"doc","content":[
-  {"type":"paragraph","attrs":{"key":"be7iQ","textAlign":"left"},"content":[{"type":"text","text":"Titre"}]},
+  {"type":"paragraph","attrs":{"key":"be7iQ","textAlign":"left"},"content":[{"type":"text","text":"Title"}]},
   {"type":"paragraph","attrs":{"key":"ZsLwN","textAlign":"left"},"content":[
-     {"type":"text","text":"Texte "},{"type":"text","marks":[{"type":"bold"}],"text":"gras"}]}]}
+     {"type":"text","text":"Text "},{"type":"text","marks":[{"type":"bold"}],"text":"bold"}]}]}
 ```
 
-- `attrs.key` : 5 caractères aléatoires par bloc [obs] (génération côté client, unicité requise inconnue).
-- Une note n'a pas de champ « titre » séparé : le titre est le premier paragraphe [obs]. Les styles de titre
-  (heading) et de liste existent sans doute [inf], mais n'ont pas été capturés.
+- `attrs.key`: 5 random characters per block [obs] (generated client-side; whether uniqueness is required is unknown).
+- A note has no separate "title" field: the title is the first paragraph [obs]. Heading and list styles probably
+  exist [inf], but were not captured.
 
 ---
 
-## 6. Autres endpoints relevés dans le bundle (non déclenchés)
+## 6. Other endpoints found in the bundle (not triggered)
 
-[stat], méthode quand elle est lisible, chemins relatifs à `/api/` :
+[stat], method when readable, paths relative to `/api/`:
 
-| Domaine | Endpoints |
+| Area | Endpoints |
 |---|---|
-| Boards / éléments | `boards`, `boards/modified`, `boards/search`, `boards/{id}/password-pre-fetch`, `elements`, `elements/counts`, `POST elements/duplicate`, `elements/{id}/clones`, `elements/{id}/editors`, `elements/{id}/views`, `PUT elements/{id}/owner`, `PUT elements/{id}/permissions`, `PUT/DELETE elements/{id}/publish`, `PUT/DELETE elements/{id}/public-edit` |
-| Fichiers / médias | `POST elements/attachments/presign`, `elements/attachments/track-download`, `POST image`, `POST image/resize`, `POST image/thumb`, `images/search`, `images/remove-background/`, `/media-service/api/link` |
-| Actions | `POST actions` (voir §1 : répond 200 sans appliquer un `ELEMENT_CREATE`) |
+| Boards / elements | `boards`, `boards/modified`, `boards/search`, `boards/{id}/password-pre-fetch`, `elements`, `elements/counts`, `POST elements/duplicate`, `elements/{id}/clones`, `elements/{id}/editors`, `elements/{id}/views`, `PUT elements/{id}/owner`, `PUT elements/{id}/permissions`, `PUT/DELETE elements/{id}/publish`, `PUT/DELETE elements/{id}/public-edit` |
+| Files / media | `POST elements/attachments/presign`, `elements/attachments/track-download`, `POST image`, `POST image/resize`, `POST image/thumb`, `images/search`, `images/remove-background/`, `/media-service/api/link` |
+| Actions | `POST actions` (see §1: answers 200 without applying an `ELEMENT_CREATE`) |
 | Export | `POST export/{id}`, `POST export/{id}/bulk`, `POST export/{id}/zip` |
-| Commentaires / libellés | `comments`, `comments/threads`, `labels`, `labels/{id}/usage` |
+| Comments / labels | `comments`, `comments/threads`, `labels`, `labels/{id}/usage` |
 | Permissions | `permissions/token/`, `permissions/token/{id}`, `permissions/board/{id}` |
-| Utilisateur | `users`, `users/me`, `users/me/app-init`, `users/me/counts`, `users/me/history`, `users/me/subscription`, `DELETE/GET users/me/trash`, `users/activity` |
+| User | `users`, `users/me`, `users/me/app-init`, `users/me/counts`, `users/me/history`, `users/me/subscription`, `DELETE/GET users/me/trash`, `users/activity` |
 | Auth | `auth/login`, `auth/register`, `auth/clear-session`, `auth-v2/sign-out`, `auth/upgrade-better-auth-session`, `auth/downgrade-better-auth-session` |
-| Divers | `version/status`, `locales`, `notifications`, `cms/{x}`, `ping`, `preview/{x}`, `payments/…` |
+| Misc | `version/status`, `locales`, `notifications`, `cms/{x}`, `ping`, `preview/{x}`, `payments/…` |
 
-La suppression définitive passe sans doute par `ELEMENT_DELETE` [stat], non capturé ; la mise à la corbeille (touche Suppr),
-observée le 2026-10-09, passe par `ELEMENT_MOVE_MULTI` vers `<boardId>-trash`, section `TRASH` (§4) [obs].
+Permanent deletion probably goes through `ELEMENT_DELETE` [stat], not captured; moving to the trash (Delete key),
+observed on 2026-10-09, goes through `ELEMENT_MOVE_MULTI` to `<boardId>-trash`, section `TRASH` (§4) [obs].
 
 ---
 
-## 7. Inconnues restantes
+## 7. Remaining unknowns
 
-| # | Inconnue | Impact | Comment lever |
+| # | Unknown | Impact | How to resolve |
 |---|---|---|---|
-| 1 | ~~AWS WAF hors navigateur~~ **Levée** : API REST et socket.io accessibles depuis Node sans jeton WAF ; une écriture socket depuis Node est appliquée (§1, §2) | — | — |
-| 2 | ~~`POST /api/actions` accepte-t-il `ELEMENT_CREATE` ?~~ **Levée** : 200 `success:true` mais aucune création (§1) | Écritures en socket.io | — |
-| 3 | ~~Durée de vie du JWT et effet de la migration « Better Auth »~~ **Levée** (2026-10-09) : le compte a migré, le JWT n'existe plus ; le cookie Better Auth expire au bout d'environ 30 jours (§2) | Renouvellement mensuel du cookie | — |
-| 4 | Champs minimaux de `ELEMENT_CREATE` : **en partie levée**. `tokens` est inutile sur un board dont on est propriétaire ; `clientId`, `deviceId`, `sessionId` et `versionId` arbitraires sont acceptés. Reste à savoir si `meta`, `channels` et `activity` sont obligatoires | Taille du client | Essais contrôlés sur MCP-TEST |
-| 5 | Calcul de `position.score` (65536, 131072, 2883584…) | Placement des cartes | Lecture du bundle (fonction de score) |
-| 6 | Rôle de `meta.versionId` / `modifiedVersionId` | Mises à jour concurrentes | Lecture du bundle |
-| 7 | Tâches (`TASK_LIST` / `TASK`) et blocs de titre ou de liste ProseMirror — **en partie levée** (2026-10-09) : les captures de lecture montrent `TASK` enfant de `TASK_LIST`, section `INBOX`, position `{index, score: index×65536}`, et les nœuds `heading(level)`, `bulletList`, `orderedList`, `listItem`, `blockquote`, marques `bold`, `italic`, `link(href)`. `add_task` et le Markdown de `add_note` sont construits dessus, **sans capture d'écriture** | Validité des écritures | `scripts/smoke.mjs --write`, puis vérifier l'affichage |
-| 8 | Formats de `POST export/{id}` (Markdown ?) — **contournée** : `export_board_markdown` est rendu côté client (2026-10-09) | Qualité du rendu (tableaux Draft.js en brut, état « fait » des tâches inconnu) | Lecture du bundle ou un essai, si l'export serveur devient nécessaire |
-| 12 | ~~`add_image` : création en `CANVAS`, URL `original` déduite, légende calquée sur `LINK`~~ **Levée** (2026-10-09, test de fumée) : image affichée et légende rendue. **Largeur levée** (2026-10-09) : `content.width` est en unités de grille de **10 px** (mesuré : 34 → 338 px, 50 → 498 px, 20 → 198 px, bordure comprise) ; 34 est la largeur d'une note standard (15 `CARD` sur 29 dans les captures, colonnes idem). Sans `width`, la carte prend la largeur naturelle de l'image | — | — |
-| 13 | `add_task`, `create_board`, Markdown de `add_note` : **validés** par le test de fumée du 2026-10-09 (tâches cochables, sous-board, gras/lien/puces rendus). ~~`search_boards` répond sans résultat~~ **Levée** : capture de la loupe du client web, `sort=viewed` (et non `relevance`) ; valeurs de `sort` acceptées au-delà de `viewed`/`modified` non vérifiées | — | — |
-| 14 | **État coché d'une tâche** — **levée** (2026-11-16) : le client web affiche une `TASK` cochée quand `content.isComplete === true` (case remplie, texte grisé, contrôle par Playwright sur MCP-TEST). `completed` + `completionTime`, présents sur d'anciennes tâches (`captures/143-boards-children`), sont acceptés par `ELEMENT_UPDATE` mais sans effet visible. `set_tasks_done` écrit `{isComplete}` par `ELEMENT_UPDATE` (forme générique, non capturée, relue) | — | — |
-| 15 | `edit_note` : `ELEMENT_UPDATE {changes:{textContent}}` avec `updates[].meta = {modifiedVersionId: <meta.versionId lu>, versionId: <nouveau>}` (forme de ws-07) — **validé** au test de fumée du 2026-11-16 (ajout en fin de note relu) | — | — |
-| 16 | ~~Restaurer, déplacer vers un autre board, ranger dans une colonne~~ **Levée** (2026-11-16, capture Playwright par glisser-déposer sur MCP-TEST) : `ELEMENT_MOVE_MULTI` avec `moveOperation:"DROP"` (§4, fixtures `ws-11` à `ws-15`). Lecture de la corbeille : `GET users/me/trash?other-users=false` (§3) | — | — |
-| 18 | Page suivante de `GET users/me/trash` (`hasMore`, `earliestTimestamp`, `earliestId`) : faire défiler le panneau Corbeille n'a déclenché aucune requête lors de la capture | `list_trash` / `restore_elements` ne voient que les ~100 éléments les plus récents du compte | Capturer la requête de la page 2 (défilement réel dans le panneau, ou lecture du bundle) |
-| 17 | `GET boards?ids=…&loadAncestors=true` renvoie aussi les **ancêtres** du board (board parent, accueil) : ne pas les prendre pour des sous-boards (corrigé dans `export_board_markdown` le 2026-11-16, qui chargeait le board parent à chaque export) | — | — |
-| 9 | Rate limiting | Prudence | Non mesuré ; rester sur des appels unitaires |
-| 10 | Preuves REA citables (Evidence IDs), contrôle d'inactivité (pas de polling hors socket) | Traçabilité | Session suivante, une fois les origines autorisées (voir le compte rendu) |
-| 11 | Diffusion en direct : un onglet Milanote déjà ouvert n'affiche pas les cartes créées depuis Node avant rechargement. Faut-il viser aussi le canal `<boardId>-LIVE` ? | Confort | Essai avec `channels: [boardId, boardId-LIVE]` |
+| 1 | ~~AWS WAF outside the browser~~ **Resolved**: REST API and socket.io reachable from Node without a WAF token; a socket write from Node is applied (§1, §2) | — | — |
+| 2 | ~~Does `POST /api/actions` accept `ELEMENT_CREATE`?~~ **Resolved**: 200 `success:true` but nothing created (§1) | Writes over socket.io | — |
+| 3 | ~~JWT lifetime and effect of the "Better Auth" migration~~ **Resolved** (2026-10-09): the account migrated, the JWT no longer exists; the Better Auth cookie expires after about 30 days (§2) | Monthly cookie renewal | — |
+| 4 | Minimal `ELEMENT_CREATE` fields: **partly resolved**. `tokens` is unnecessary on a board you own; arbitrary `clientId`, `deviceId`, `sessionId` and `versionId` are accepted. Still to find out whether `meta`, `channels` and `activity` are mandatory | Client size | Controlled trials on MCP-TEST |
+| 5 | Computation of `position.score` (65536, 131072, 2883584…) | Card placement | Reading the bundle (score function) |
+| 6 | Role of `meta.versionId` / `modifiedVersionId` | Concurrent updates | Reading the bundle |
+| 7 | Tasks (`TASK_LIST` / `TASK`) and ProseMirror heading or list blocks — **partly resolved** (2026-10-09): the read captures show `TASK` as a child of `TASK_LIST`, section `INBOX`, position `{index, score: index×65536}`, and the nodes `heading(level)`, `bulletList`, `orderedList`, `listItem`, `blockquote`, marks `bold`, `italic`, `link(href)`. `add_task` and the Markdown of `add_note` are built on them, **without a write capture** | Validity of the writes | `scripts/smoke.mjs --write`, then check the display |
+| 8 | Formats of `POST export/{id}` (Markdown?) — **worked around**: `export_board_markdown` is rendered client-side (2026-10-09) | Rendering quality (Draft.js tables as raw text, task "done" state unknown) | Reading the bundle or a trial, if the server export becomes necessary |
+| 12 | ~~`add_image`: creation on `CANVAS`, inferred `original` URL, caption modelled on `LINK`~~ **Resolved** (2026-10-09, smoke test): image displayed and caption rendered. **Width resolved** (2026-10-09): `content.width` is in grid units of **10 px** (measured: 34 → 338 px, 50 → 498 px, 20 → 198 px, border included); 34 is the width of a standard note (15 `CARD`s out of 29 in the captures, columns likewise). Without `width`, the card takes the image's natural width | — | — |
+| 13 | `add_task`, `create_board`, Markdown of `add_note`: **validated** by the 2026-10-09 smoke test (checkable tasks, sub-board, bold/link/bullets rendered). ~~`search_boards` returns no results~~ **Resolved**: capture of the web client's magnifier, `sort=viewed` (not `relevance`); `sort` values accepted beyond `viewed`/`modified` not verified | — | — |
+| 14 | **Checked state of a task** — **resolved** (2026-11-16): the web client shows a `TASK` as checked when `content.isComplete === true` (filled box, greyed text, checked with Playwright on MCP-TEST). `completed` + `completionTime`, present on old tasks (`captures/143-boards-children`), are accepted by `ELEMENT_UPDATE` but have no visible effect. `set_tasks_done` writes `{isComplete}` through `ELEMENT_UPDATE` (generic shape, not captured, read back) | — | — |
+| 15 | `edit_note`: `ELEMENT_UPDATE {changes:{textContent}}` with `updates[].meta = {modifiedVersionId: <meta.versionId read>, versionId: <new>}` (shape of ws-07) — **validated** by the 2026-11-16 smoke test (append at the end of the note read back) | — | — |
+| 16 | ~~Restore, move to another board, put into a column~~ **Resolved** (2026-11-16, Playwright capture by drag and drop on MCP-TEST): `ELEMENT_MOVE_MULTI` with `moveOperation:"DROP"` (§4, fixtures `ws-11` to `ws-15`). Reading the trash: `GET users/me/trash?other-users=false` (§3) | — | — |
+| 18 | Next page of `GET users/me/trash` (`hasMore`, `earliestTimestamp`, `earliestId`): scrolling the Trash panel triggered no request during the capture | `list_trash` / `restore_elements` only see the ~100 most recent elements of the account | Capture the page 2 request (real scrolling in the panel, or reading the bundle) |
+| 17 | `GET boards?ids=…&loadAncestors=true` also returns the board's **ancestors** (parent board, home): do not mistake them for sub-boards (fixed in `export_board_markdown` on 2026-11-16, which loaded the parent board on every export) | — | — |
+| 9 | Rate limiting | Caution | Not measured; stick to single calls |
+| 10 | Citable REA evidence (Evidence IDs), idle check (no polling outside the socket) | Traceability | Next session, once the origins are allowed (see the report) |
+| 11 | Live broadcast: a Milanote tab that is already open does not show cards created from Node until reloaded. Should the `<boardId>-LIVE` channel be targeted too? | Convenience | Trial with `channels: [boardId, boardId-LIVE]` |

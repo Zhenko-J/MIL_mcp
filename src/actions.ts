@@ -1,6 +1,6 @@
 import type { IdSource } from './client/ids.js';
 
-// Construction des actions socket.io, calquées sur les captures (test/fixtures/ws-*.json, docs/endpoints.md §4).
+// Builds the socket.io actions, modelled on the captures (test/fixtures/ws-*.json, docs/endpoints.md §4).
 
 export interface ActionContext {
   userId: string;
@@ -28,9 +28,9 @@ export function buildElementCreate(
   args: {
     id: string;
     elementType: 'CARD' | 'LINK' | 'IMAGE' | 'BOARD' | 'TASK_LIST' | 'TASK' | 'COLUMN';
-    /** Board qui porte l'action (canal socket et `activity.boardId`). */
+    /** Board that carries the action (socket channel and `activity.boardId`). */
     boardId: string;
-    /** Parent de l'élément ; par défaut le board (une tâche a pour parent sa liste). */
+    /** Parent of the element; the board by default (a task's parent is its list). */
     parentId?: string;
     section?: 'CANVAS' | 'INBOX';
     position: CanvasPosition | ListPosition;
@@ -80,7 +80,7 @@ export function buildElementUpdate(
     boardId: string;
     changes: Record<string, unknown>;
     extraChannels?: string[];
-    /** Versions de l'élément (édition d'une note, fixture ws-07) : version modifiée et nouvelle version. */
+    /** Versions of the element (note edit, fixture ws-07): modified version and new version. */
     meta?: { modifiedVersionId?: string; versionId: string };
   },
 ) {
@@ -97,7 +97,7 @@ export function buildElementUpdate(
 export interface TrashMove {
   id: string;
   elementType: string;
-  /** Emplacement actuel (`location` lu en REST), repris tel quel dans `from` et `restoreLocation`. */
+  /** Current location (`location` read over REST), copied as is into `from` and `restoreLocation`. */
   location: { parentId?: string; section?: string; position?: Record<string, unknown> };
 }
 
@@ -108,9 +108,9 @@ export interface ElementLocation {
 }
 
 /**
- * Déplacement par glisser-déposer : `ELEMENT_MOVE_MULTI` avec `moveOperation: "DROP"`. Même forme pour restaurer depuis
- * la corbeille (source `<boardId>-trash`, ws-11), ranger dans une colonne (ws-13) et envoyer vers un autre board
- * (section INBOX du board cible, canaux cible puis source, ws-14).
+ * Drag-and-drop move: `ELEMENT_MOVE_MULTI` with `moveOperation: "DROP"`. Same shape to restore from
+ * the trash (source `<boardId>-trash`, ws-11), to put into a column (ws-13) and to send to another board
+ * (INBOX section of the target board, target then source channels, ws-14).
  */
 export function buildElementMove(
   ctx: ActionContext,
@@ -140,7 +140,7 @@ export function buildElementMove(
   };
 }
 
-/** Mise à la corbeille du board : `ELEMENT_MOVE_MULTI` vers `<boardId>-trash` (fixture ws-10-trash-element.json). */
+/** Move to the board's trash: `ELEMENT_MOVE_MULTI` to `<boardId>-trash` (fixture ws-10-trash-element.json). */
 export function buildElementTrash(ctx: ActionContext, args: { boardId: string; moves: TrashMove[] }) {
   const now = ctx.now ?? Date.now();
   const trashId = `${args.boardId}-trash`;
